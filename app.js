@@ -5,12 +5,9 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt
 const fold = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 
 // Serveurs publics OpenStreetMap (gratuits, sans clé)
-const OVERPASS = [
-  'https://overpass-api.de/api/interpreter',
-  'https://overpass.kumi.systems/api/interpreter',
-  'https://overpass.private.coffee/api/interpreter'
-];
-const NOMI = 'https://nominatim.openstreetmap.org';
+const OVERPASS_URL = 'https://overpass-api.de/api/interpreter'; // source principale (tous les lieux)
+const NOMI = 'https://nominatim.openstreetmap.org';             // adresses + source de secours
+const OVKEY = 'resto-famille-ovfail';                            // dernier échec du serveur principal
 const isApple = /iPhone|iPad|iPod|Macintosh/.test(navigator.userAgent);
 
 // ---------- Critères ----------
@@ -89,6 +86,18 @@ function fetchT(url, opt = {}, ms = 20000) {
   const outer = opt.signal;
   if (outer) { if (outer.aborted) c.abort(); else outer.addEventListener('abort', () => c.abort(), {once:true}); }
   return fetch(url, {...opt, signal:c.signal}).finally(() => clearTimeout(t));
+}
+let nomiChain = Promise.resolve(), nomiLast = 0;
+function nomi(url, ms = 15000) {
+  const run = async () => {
+    const wait = nomiLast + 1100 - Date.now();
+    if (wait > 0) await new Promise(r => setTimeout(r, wait));
+    nomiLast = Date.now();
+    return fetchT(url, {}, ms);
+  };
+  const p = nomiChain.then(run, run);
+  nomiChain = p.catch(() => {});
+  return p;
 }
 function say(kind, text, html) {
   const el = $('#msg'); el.className = 'msg' + (kind ? ' ' + kind : '');
@@ -263,7 +272,7 @@ async function fillAddresses(list) {
   need.forEach(o => pending.add(o.id));
   try {
     const ids = need.map(o => o.id[0].toUpperCase() + o.id.slice(1)).join(',');
-    const r = await fetchT(`${NOMI}/lookup?format=jsonv2&addressdetails=1&accept-language=fr&osm_ids=${ids}`, {}, 15000);
+    const r = await nomi(`${NOMI}/lookup?format=jsonv2&addressdetails=1&accept-language=fr&osm_ids=${ids}`);
     if (r.ok) for (const p of await r.json()) addrCache.set(String(p.osm_type || '')[0] + p.osm_id, p.address || {});
   } catch (e) {}
   for (const o of need) {
@@ -382,7 +391,7 @@ $('#addr').addEventListener('submit', async e => {
   setBusy(true, 'Recherche…');
   say('', 'Recherche de l\'adresse…');
   try {
-    const r = await fetchT(`${NOMI}/search?format=jsonv2&limit=1&addressdetails=1&accept-language=fr&q=${encodeURIComponent(q)}`, {}, 15000);
+    const r = await nomi(`${NOMI}/search?format=jsonv2&limit=1&addressdetails=1&accept-language=fr&q=${encodeURIComponent(q)}`);
     if (!r.ok) throw new Error('HTTP ' + r.status);
     const j = await r.json();
     if (!j.length) { setBusy(false); say('err', 'Adresse introuvable. Ajoutez la ville, par exemple « place Bellecour, Lyon ».'); return; }
@@ -397,7 +406,7 @@ $('#addr').addEventListener('submit', async e => {
 
 async function reverse(p) {
   try {
-    const r = await fetchT(`${NOMI}/reverse?format=jsonv2&zoom=18&accept-language=fr&lat=${p.lat}&lon=${p.lon}`, {}, 10000);
+    const r = await nomi(`${NOMI}/reverse?format=jsonv2&zoom=18&accept-language=fr&lat=${p.lat}&lon=${p.lon}`, 10000);
     if (!r.ok) return;
     const a = (await r.json()).address || {};
     const street = [a.house_number, a.road || a.pedestrian || a.square].filter(Boolean).join(' ');
@@ -408,6 +417,43 @@ async function reverse(p) {
 }
 
 // ---------- Recherche des restaurants ----------
+let lastSource = '', lastTypes = '', srcNote = '';
+async function viaOverpass(p, signal) {
+  const q = `[out:json][timeout:25];nwr["amenity"~"^(restaurant|fast_food|cafe|ice_cream|food_court)$"]["name"](around:${prefs.radius},${p.lat.toFixed(6)},${p.lon.toFixed(6)});out center;`;
+  let r;
+  try {
+    r = await fetchT(OVERPASS_URL, {method:'POST', body:'data=' + encodeURIComponent(q), headers:{'Content-Type':'application/x-www-form-urlencoded'}, signal}, 12000);
+  } catch (e) { throw new Error(signal.aborted ? 'annulé' : 'pas de réponse'); }
+  if (!r.ok) throw new Error('code ' + r.status);
+  let j;
+  try { j = await r.json(); } catch (e) { throw new Error('réponse illisible'); }
+  const els = j.elements || [];
+  if (!els.length && /error/i.test(j.remark || '')) throw new Error('surchargé');
+  return els;
+}
+async function viaNominatim(p, signal) {
+  const dLat = prefs.radius / 111320, dLon = prefs.radius / (111320 * Math.cos(p.lat * Math.PI / 180));
+  const vb = [p.lon - dLon, p.lat + dLat, p.lon + dLon, p.lat - dLat].map(v => v.toFixed(5)).join(',');
+  const els = [];
+  let ok = 0;
+  for (const k of prefs.types) {
+    if (signal.aborted) throw new Error('annulé');
+    try {
+      const r = await nomi(`${NOMI}/search?format=jsonv2&amenity=${k}&viewbox=${vb}&bounded=1&limit=40&extratags=1&addressdetails=1&accept-language=fr`);
+      if (!r.ok) continue;
+      const arr = await r.json();
+      ok++;
+      for (const x of arr) {
+        if (x.category && x.category !== 'amenity') continue;
+        const id = String(x.osm_type || '')[0] + x.osm_id;
+        if (x.address) addrCache.set(id, x.address);
+        els.push({type:x.osm_type, id:x.osm_id, lat:+x.lat, lon:+x.lon, tags:{...(x.extratags || {}), amenity:x.type || k, name:x.name || ''}});
+      }
+    } catch (e) {}
+  }
+  if (!ok) throw new Error('pas de réponse');
+  return els;
+}
 async function search() {
   const p = pos;
   if (!p) return;
@@ -418,23 +464,40 @@ async function search() {
   $('#intro').hidden = true;
   $('#count').textContent = ''; $('#legend').hidden = true; $('#more').hidden = true;
   $('#list').innerHTML = '<li class="sk"></li>'.repeat(3);
-  const q = `[out:json][timeout:25];nwr["amenity"~"^(restaurant|fast_food|cafe|ice_cream|food_court)$"]["name"](around:${prefs.radius},${p.lat.toFixed(6)},${p.lon.toFixed(6)});out center;`;
-  let data = null;
-  for (const url of OVERPASS) {
+
+  let els = null, why = '';
+  let skip = false;
+  try { skip = Date.now() - (+localStorage.getItem(OVKEY) || 0) < 15 * 60000; } catch (e) {}
+  if (!skip) {
     try {
-      const r = await fetchT(url, {method:'POST', body:'data=' + encodeURIComponent(q), headers:{'Content-Type':'application/x-www-form-urlencoded'}, signal:ctl.signal}, 30000);
-      if (!r.ok) throw new Error('HTTP ' + r.status);
-      data = await r.json();
-      break;
+      els = await viaOverpass(p, ctl.signal);
+      lastSource = 'overpass';
+      try { localStorage.removeItem(OVKEY); } catch (e) {}
     } catch (e) {
-      if (ctl.signal.aborted) return;
+      if (ctl.signal.aborted || ctl !== searchCtl) return;
+      why = e.message;
+      try { localStorage.setItem(OVKEY, String(Date.now())); } catch (x) {}
+    }
+  } else why = 'indisponible il y a peu';
+  if (!els) {
+    say('', 'Le serveur principal ne répond pas : j\u2019utilise le service de secours…');
+    try {
+      els = await viaNominatim(p, ctl.signal);
+      lastSource = 'nominatim';
+    } catch (e) {
+      if (ctl.signal.aborted || ctl !== searchCtl) return;
+      setBusy(false);
+      $('#list').innerHTML = '';
+      say('err', `Aucun service de restaurants n'a répondu (principal : ${why} ; secours : ${e.message}). Vérifiez la connexion internet, puis réessayez dans une minute.`);
+      return;
     }
   }
   if (ctl !== searchCtl) return;
   setBusy(false);
-  if (!data) { $('#list').innerHTML = ''; say('err', 'Le service de restaurants ne répond pas (surchargé ou pas de réseau). Réessayez dans une minute.'); return; }
   document.body.classList.add('used');
-  places = normalize(data.elements || [], p);
+  places = normalize(els, p).filter(o => o.d <= prefs.radius * 1.05);
+  lastTypes = prefs.types.join();
+  srcNote = lastSource === 'nominatim' ? `Serveur principal indisponible (${why}) : résultats du service de secours OpenStreetMap, 40 lieux au plus par type.` : '';
   shown = 30;
   if (p.acc > 1000) say('err', `Position approximative (à ${fmtDist(p.acc)} près). Pour plus de précision : Réglages › Confidentialité et sécurité › Service de localisation › Sites web Safari › activer « Position exacte ».`);
   else say('', '');
@@ -448,7 +511,7 @@ let lastExtra = '';
 function renderCount() {
   if (!pos) return;
   const n = current.length;
-  $('#count').innerHTML = `<strong>${n}</strong> lieu${n > 1 ? 'x' : ''} à moins de ${fmtDist(prefs.radius)}, ${esc(pos.label || '')}${lastExtra}`;
+  $('#count').innerHTML = `<strong>${n}</strong> lieu${n > 1 ? 'x' : ''} à moins de ${fmtDist(prefs.radius)}, ${esc(pos.label || '')}${lastExtra}${srcNote ? `<br><span class="mut">${esc(srcNote)}</span>` : ''}`;
 }
 function card(o, i) {
   const n = o.note;
@@ -528,7 +591,7 @@ $('#crit').addEventListener('change', () => {
   prefs.hideClosed = $('#hideClosed').checked; prefs.onlyConf = $('#onlyConf').checked;
   prefs.cuisine = $('#cuisine').value;
   savePrefs(); summary();
-  if (pos && prefs.radius !== oldR) search(); else render();
+  if (pos && (prefs.radius !== oldR || (lastSource === 'nominatim' && prefs.types.join() !== lastTypes))) search(); else render();
 });
 $('#cuisine').addEventListener('input', () => { prefs.cuisine = $('#cuisine').value; savePrefs(); render(); });
 

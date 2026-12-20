@@ -11,6 +11,8 @@ Application web pour iPhone (et tout téléphone) qui trouve, autour de votre po
   - le **site** du restaurant (ou sa page Facebook ; sinon un lien de recherche Google) ;
   - un lien **« Voir les avis Google »** pour les avis des clients.
 - **Restaurants** : données OpenStreetMap via l'API Overpass (gratuite, sans clé).
+  Si ce serveur ne répond pas (surchargé, code 429…), l'appli bascule toute seule sur le service de secours
+  Nominatim (40 lieux au plus par type) et n'essaie plus le serveur principal pendant 15 minutes.
 - **Adresses** : étiquettes OpenStreetMap, complétées par le service Nominatim (une seule requête pour toute la liste).
 - **Favoris** : touchez le cœur d'un restaurant pour le retrouver en haut de l'app à chaque visite.
 - Design appétissant : salutation selon l'heure, icône par type de cuisine, étoiles animées, ruban « Coup de cœur famille » pour le mieux noté, thème sombre automatique.
