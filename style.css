@@ -112,15 +112,6 @@ legend{font-weight:700;margin-bottom:8px;padding:0}
 .fav[aria-pressed=true] svg{fill:currentColor}
 .fav.pop svg{animation:pop .45s ease}
 @keyframes pop{35%{transform:scale(1.35)}70%{transform:scale(.92)}}
-.ribbon{justify-self:start;background:var(--sun);color:var(--sun-ink);font-weight:800;font-size:14px;padding:5px 12px;border-radius:999px;font-family:ui-rounded,"SF Pro Rounded",-apple-system,system-ui,sans-serif}
-.rate{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
-.rate strong{font-size:19px;font-family:ui-rounded,"SF Pro Rounded",-apple-system,system-ui,sans-serif}
-.lbl{color:var(--mut);font-size:15px}
-.stars{position:relative;display:inline-block;font-size:25px;line-height:1;letter-spacing:1px;color:var(--line)}
-.stars.sm{font-size:16px}
-.stars::before{content:"\2605\2605\2605\2605\2605"}
-.stars::after{content:"\2605\2605\2605\2605\2605";position:absolute;left:0;top:0;width:var(--p);overflow:hidden;white-space:nowrap;color:var(--sun);animation:fill 1s cubic-bezier(.2,.8,.2,1) both;animation-delay:calc(var(--i,0) * 70ms + .25s)}
-@keyframes fill{from{width:0}}
 .why{margin:0;display:flex;flex-wrap:wrap;gap:6px}
 .why span{background:var(--basil-bg);color:var(--basil);font-weight:700;font-size:14px;padding:4px 10px;border-radius:999px}
 .line{margin:0;display:grid;grid-template-columns:4.4em minmax(0,1fr);gap:10px;align-items:baseline}
@@ -136,7 +127,7 @@ legend{font-weight:700;margin-bottom:8px;padding:0}
 .empty{border:2px dashed var(--line);border-radius:22px;padding:22px;text-align:center;color:var(--mut)}
 
 footer{color:var(--mut);font-size:14px;padding-top:28px;padding-bottom:max(28px,env(safe-area-inset-bottom))}
-#toast{position:fixed;left:50%;bottom:max(22px,env(safe-area-inset-bottom));transform:translate(-50%,20px);background:#2b1712;color:#fff;padding:12px 18px;border-radius:16px;font-size:16px;font-weight:600;max-width:90vw;opacity:0;pointer-events:none;transition:opacity .2s,transform .2s;z-index:10;box-shadow:0 10px 30px #0004}
+#toast{position:fixed;left:50%;bottom:max(22px,env(safe-area-inset-bottom));transform:translate(-50%,20px);background:#2b1712;color:#fff;padding:12px 18px;border-radius:16px;font-size:16px;font-weight:600;width:max-content;max-width:90vw;opacity:0;pointer-events:none;transition:opacity .2s,transform .2s;z-index:10;box-shadow:0 10px 30px #0004}
 #toast.on{opacity:1;transform:translate(-50%,0)}
 
 @media (prefers-color-scheme:dark){

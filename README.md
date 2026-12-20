@@ -1,28 +1,34 @@
 # Resto en famille
 
-Application web pour iPhone (et tout téléphone) qui trouve, autour de votre position, les restaurants adaptés aux enfants, avec leur note, leur adresse et leur site.
+Application web pour iPhone (et tout téléphone) qui trouve, autour de votre position, les restaurants qui confirment vos critères famille, avec leur adresse et leur site. Sans notes ni étoiles.
 
 ## Fonctionnement
 
 - **Partager ma position** : utilise le GPS du téléphone (Safari demande l'autorisation la première fois). On peut aussi taper une adresse.
-- **Résultats en liste**, sans carte. Pour chaque restaurant : la note, l'**adresse** (touchez-la pour l'itinéraire dans Plans), le **site** du restaurant et un lien vers **Google Maps** (avis, photos).
+- **Résultats en liste**, sans carte, du plus proche au plus loin. Pour chaque lieu : l'**adresse** (touchez-la pour l'itinéraire dans Plans), le **site** du restaurant, un lien vers **Google Maps**, et en pastilles vertes ce que le lieu confirme. Aucune note, étoile ou avis.
+- **Filtrage strict** : seuls les lieux qui confirment **tous** les critères cochés sont affichés. Un lieu qui n'indique pas un critère est masqué, comme un lieu qui indique ne pas l'avoir. Au-dessus de la liste, l'app dit combien de lieux sont masqués et pourquoi. « Seulement les lieux ouverts maintenant » masque aussi les lieux aux horaires inconnus.
 - **Favoris** : touchez le cœur d'un restaurant pour le retrouver en haut de l'app à chaque visite.
-- Design appétissant : salutation selon l'heure, icône par type de cuisine, étoiles animées, ruban « Coup de cœur famille », thème sombre automatique.
+- Design appétissant : salutation selon l'heure, icône par type de cuisine, thème sombre automatique.
 - Les critères, les favoris et la clé Google sont gardés sur le téléphone. La position n'est pas enregistrée.
 - **Mise à jour automatique** : l'app vérifie `version.json` à l'ouverture et se recharge quand une nouvelle version est en ligne.
 
 ## Sources des restaurants
 
 1. **Google Maps** (Places API New), si une clé Google est enregistrée sur le téléphone (« Nos critères › Résultats Google Maps ») :
-   20 lieux au plus par recherche, note moyenne des avis Google, nombre d'avis, site, adresse, ouvert ou fermé,
-   et les informations famille de Google : adapté aux enfants, menu enfant, toilettes, accès poussette, terrasse, végétarien.
+   recherche par texte (Text Search) par type de lieu, dans la zone choisie, 20 lieux par page. Si moins de 10 lieux confirment
+   vos critères, l'app demande la page suivante, jusqu'à 3 pages (60 lieux par type) ; le bouton « Chercher d'autres lieux »
+   demande la page suivante. Informations utilisées : adresse, site, ouvert ou fermé, et les informations famille de Google :
+   adapté aux enfants, menu enfant, toilettes, accès poussette, terrasse, végétarien. Changer un critère famille ne refait
+   pas de recherche Google : le filtre s'applique aux lieux déjà reçus.
 2. **OpenStreetMap** sinon (gratuit, sans clé), ou si Google refuse la recherche : serveur Overpass, puis le service de secours
-   Nominatim (40 lieux au plus par type) si Overpass ne répond pas. Note famille : une étoile par équipement enfant confirmé.
+   Nominatim (40 lieux au plus par type) si Overpass ne répond pas. Critères : chaise haute, coin jeux, table à langer,
+   accès poussette, terrasse, régimes ; « en partie » (limited) compte comme confirmé.
 
 ### Obtenir une clé Google
 
 1. Sur console.cloud.google.com, créer un projet et activer la facturation (carte bancaire). Google offre chaque mois
-   1 000 recherches avec ces informations ; au-delà, environ 0,04 $ par recherche (tarif de décembre 2026, à vérifier sur la page des tarifs Google Maps Platform).
+   1 000 requêtes avec ces informations ; au-delà, environ 0,04 $ par requête (tarif de décembre 2026, à vérifier sur la page des tarifs Google Maps Platform).
+   Une recherche utilise 1 à 3 requêtes par type de lieu (une par page de 20 lieux), plus une par « Chercher d'autres lieux ».
 2. « API et services › Bibliothèque » : activer **Places API (New)**.
 3. « API et services › Identifiants » : créer une clé API, puis la restreindre :
    sites web autorisés `https://<votre-compte>.github.io/*`, API autorisée : Places API (New).
@@ -43,6 +49,6 @@ La géolocalisation exige une adresse en `https`. GitHub Pages en fournit une gr
 
 ## Limites
 
-Les informations « famille » (Google ou OpenStreetMap) sont souvent incomplètes. L'app affiche « non renseigné » quand l'information manque, et masque seulement les lieux qui indiquent explicitement ne pas avoir un critère choisi. Pour une allergie, appelez toujours le restaurant.
+Les informations « famille » (Google ou OpenStreetMap) sont souvent incomplètes : avec le filtrage strict, un bon restaurant est masqué si l'information manque. Pour voir plus de lieux : décocher un critère ou agrandir la distance. « Accès poussette » correspond à l'information « entrée accessible en fauteuil roulant » (ni Google ni OpenStreetMap n'ont d'information poussette). Pour une allergie, appelez toujours le restaurant.
 
 Données : Google Maps (avec votre clé) ou © contributeurs OpenStreetMap, licence ODbL.

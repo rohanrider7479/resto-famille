@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Resto en famille</title>
-<meta name="description" content="Trouver autour de soi un restaurant adapté aux enfants : liste avec note, adresse et site. Résultats Google Maps (avec votre clé) ou OpenStreetMap.">
+<meta name="description" content="Trouver autour de soi un restaurant adapté aux enfants : liste avec adresse et site, seulement les lieux qui confirment vos critères. Résultats Google Maps (avec votre clé) ou OpenStreetMap.">
 <meta name="theme-color" content="#c8321e">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
@@ -13,7 +13,7 @@
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <link rel="icon" type="image/png" href="icons/icon-192.png">
 <link rel="manifest" href="manifest.webmanifest">
-<link rel="stylesheet" href="style.css?v=7">
+<link rel="stylesheet" href="style.css?v=8">
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -59,28 +59,20 @@
     <p class="hint" id="dietG" hidden>Google Maps indique seulement l'option végétarienne.</p>
     <p class="hint">Pour une allergie, appelez toujours le restaurant avant d'y aller.</p></fieldset>
    <fieldset><legend>Type de lieu</legend><div class="chips" id="fTypes"></div></fieldset>
-   <div class="two">
-    <label>Distance max.
-     <select id="radius">
-      <option value="500">500 m</option>
-      <option value="1000">1 km</option>
-      <option value="2000">2 km</option>
-      <option value="5000">5 km</option>
-      <option value="10000">10 km</option>
-     </select>
-    </label>
-    <label>Trier par
-     <select id="sort">
-      <option value="fam">Mieux notés</option>
-      <option value="near">Plus proches</option>
-     </select>
-    </label>
-   </div>
+   <label>Distance max.
+    <select id="radius">
+     <option value="500">500 m</option>
+     <option value="1000">1 km</option>
+     <option value="2000">2 km</option>
+     <option value="5000">5 km</option>
+     <option value="10000">10 km</option>
+    </select>
+   </label>
    <label>Cuisine
     <input id="cuisine" type="text" placeholder="ex. pizza, crêpes, japonaise" autocomplete="off">
    </label>
-   <label class="sw"><input type="checkbox" id="hideClosed"> Masquer les lieux fermés maintenant</label>
-   <label class="sw"><input type="checkbox" id="onlyConf"> Seulement les lieux qui confirment tous mes critères</label>
+   <label class="sw"><input type="checkbox" id="hideClosed"> Seulement les lieux ouverts maintenant</label>
+   <p class="hint">Seuls les lieux qui confirment <b>tous</b> les critères choisis sont affichés.</p>
    <fieldset id="gBox"><legend>Résultats Google Maps</legend>
     <p class="hint" id="gState"></p>
     <div class="keyrow">
@@ -120,13 +112,13 @@
   <g fill="#c8321e"><circle cx="152" cy="94" r="4"/><circle cx="168" cy="98" r="4"/><circle cx="157" cy="111" r="4"/><circle cx="170" cy="111" r="3"/></g>
   <path d="M160 102 160 76M160 102 183 114M160 102 137 114" stroke="#d9822b" stroke-width="2"/>
  </svg>
- <p>Touchez <strong>Partager ma position</strong> : l'app liste les restaurants autour de vous, avec leur note, leur adresse et leur site. Touchez le cœur pour garder vos préférés.</p>
+ <p>Touchez <strong>Partager ma position</strong> : l'app liste les restaurants autour de vous, qui confirment vos critères, avec leur adresse et leur site. Touchez le cœur pour garder vos préférés.</p>
  <p id="install" class="hint" hidden>Pour l'avoir comme une app sur l'iPhone : dans Safari, touchez le bouton <strong>Partager</strong> (carré avec une flèche), puis <strong>Sur l'écran d'accueil</strong>.</p>
 </section>
 
 <main class="wrap">
  <p id="count"></p>
- <p id="legend" class="hint" hidden>Note famille : 1 étoile par équipement enfant confirmé. Avis des clients : « Voir les avis Google ».</p>
+ <p id="legend" class="hint" hidden>Pastilles vertes : ce que le lieu confirme.</p>
  <ol id="list"></ol>
  <button id="more" class="btn wide" type="button" hidden>Voir plus de lieux</button>
 </main>
@@ -138,6 +130,6 @@
 
 <div id="toast" role="status" aria-live="polite"></div>
 
-<script src="app.js?v=7"></script>
+<script src="app.js?v=8"></script>
 </body>
 </html>
