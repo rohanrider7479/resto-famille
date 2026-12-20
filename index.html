@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Resto en famille</title>
-<meta name="description" content="Trouver autour de soi un restaurant adapté aux enfants : liste avec note famille, adresse et site. Données OpenStreetMap.">
+<meta name="description" content="Trouver autour de soi un restaurant adapté aux enfants : liste avec note, adresse et site. Résultats Google Maps (avec votre clé) ou OpenStreetMap.">
 <meta name="theme-color" content="#c8321e">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
@@ -13,7 +13,7 @@
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <link rel="icon" type="image/png" href="icons/icon-192.png">
 <link rel="manifest" href="manifest.webmanifest">
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="style.css?v=7">
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -56,6 +56,7 @@
   <div class="crit">
    <fieldset><legend>Important pour nous</legend><div class="chips" id="fFeats"></div></fieldset>
    <fieldset><legend>Régime alimentaire</legend><div class="chips" id="fDiets"></div>
+    <p class="hint" id="dietG" hidden>Google Maps indique seulement l'option végétarienne.</p>
     <p class="hint">Pour une allergie, appelez toujours le restaurant avant d'y aller.</p></fieldset>
    <fieldset><legend>Type de lieu</legend><div class="chips" id="fTypes"></div></fieldset>
    <div class="two">
@@ -80,6 +81,26 @@
    </label>
    <label class="sw"><input type="checkbox" id="hideClosed"> Masquer les lieux fermés maintenant</label>
    <label class="sw"><input type="checkbox" id="onlyConf"> Seulement les lieux qui confirment tous mes critères</label>
+   <fieldset id="gBox"><legend>Résultats Google Maps</legend>
+    <p class="hint" id="gState"></p>
+    <div class="keyrow">
+     <label for="gKey" class="sr">Clé Google Maps</label>
+     <input id="gKey" type="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="Collez votre clé (AIza…)">
+     <button id="gSave" class="btn" type="button">Enregistrer</button>
+    </div>
+    <button id="gDel" class="linkbtn" type="button" hidden>Retirer la clé de ce téléphone</button>
+    <details class="how"><summary>Comment obtenir une clé ?</summary>
+     <ol>
+      <li>Sur console.cloud.google.com, connectez-vous avec votre compte Google et créez un projet.</li>
+      <li>Activez la facturation (carte bancaire). Google offre 1 000 recherches de restaurants par mois.</li>
+      <li>Menu « API et services » › « Bibliothèque » : activez <b>Places API (New)</b>.</li>
+      <li>Menu « API et services » › « Identifiants » : « Créer des identifiants » › « Clé API ».</li>
+      <li>Modifiez la clé : « Sites Web » › ajoutez <b id="gSite"></b> ; « Restreindre la clé » › Places API (New). Enregistrez.</li>
+      <li>Copiez la clé, collez-la ci-dessus, puis touchez « Enregistrer ».</li>
+     </ol>
+     <p class="hint">La clé reste sur ce téléphone : elle n'est envoyée qu'à Google.</p>
+    </details>
+   </fieldset>
   </div>
  </details>
 </div>
@@ -99,7 +120,7 @@
   <g fill="#c8321e"><circle cx="152" cy="94" r="4"/><circle cx="168" cy="98" r="4"/><circle cx="157" cy="111" r="4"/><circle cx="170" cy="111" r="3"/></g>
   <path d="M160 102 160 76M160 102 183 114M160 102 137 114" stroke="#d9822b" stroke-width="2"/>
  </svg>
- <p>Touchez <strong>Partager ma position</strong> : l'app liste les restaurants autour de vous, avec une note famille, leur adresse et leur site. Touchez le cœur pour garder vos préférés.</p>
+ <p>Touchez <strong>Partager ma position</strong> : l'app liste les restaurants autour de vous, avec leur note, leur adresse et leur site. Touchez le cœur pour garder vos préférés.</p>
  <p id="install" class="hint" hidden>Pour l'avoir comme une app sur l'iPhone : dans Safari, touchez le bouton <strong>Partager</strong> (carré avec une flèche), puis <strong>Sur l'écran d'accueil</strong>.</p>
 </section>
 
@@ -111,12 +132,12 @@
 </main>
 
 <footer class="wrap">
- <p>Données © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">contributeurs OpenStreetMap</a> (licence ODbL). Les informations (équipements, sites, adresses) sont ajoutées par des bénévoles : elles peuvent manquer ou être anciennes. Appelez avant de vous déplacer.</p>
- <p>Votre position est envoyée uniquement aux serveurs OpenStreetMap pour la recherche. Cette app ne l'enregistre pas.</p>
+ <p>Résultats : Google Maps si vous avez ajouté votre clé (dans « Nos critères »), sinon données © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">contributeurs OpenStreetMap</a> (licence ODbL). Les informations (équipements, horaires, sites) peuvent manquer ou être anciennes : appelez avant de vous déplacer.</p>
+ <p>Votre position est envoyée uniquement au service de recherche (Google Maps ou OpenStreetMap) ; cette app ne l'enregistre pas. Votre clé Google reste sur ce téléphone.</p>
 </footer>
 
 <div id="toast" role="status" aria-live="polite"></div>
 
-<script src="app.js"></script>
+<script src="app.js?v=7"></script>
 </body>
 </html>

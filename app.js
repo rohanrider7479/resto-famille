@@ -4,11 +4,20 @@ const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const fold = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 
-// Serveurs publics OpenStreetMap (gratuits, sans clé)
-const OVERPASS_URL = 'https://overpass-api.de/api/interpreter'; // source principale (tous les lieux)
-const NOMI = 'https://nominatim.openstreetmap.org';             // adresses + source de secours
-const OVKEY = 'resto-famille-ovfail';                            // dernier échec du serveur principal
+// Version : la changer aussi dans version.json et dans index.html (?v=) à chaque mise à jour
+const APP_VERSION = '7';
+
+// ---------- Sources ----------
+// Google Maps (Places API New) avec la clé gardée sur ce téléphone ; sinon OpenStreetMap (gratuit, sans clé)
+const GPLACES = 'https://places.googleapis.com/v1/places';
+const GKEY = 'resto-famille-gkey';
+const OVERPASS_URL = 'https://overpass-api.de/api/interpreter';
+const NOMI = 'https://nominatim.openstreetmap.org';
+const OVKEY = 'resto-famille-ovfail';                            // dernier échec du serveur Overpass
 const isApple = /iPhone|iPad|iPod|Macintosh/.test(navigator.userAgent);
+let gkey = '';
+try { gkey = localStorage.getItem(GKEY) || ''; } catch (e) {}
+const modeSrc = () => gkey ? 'google' : 'osm';
 
 // ---------- Critères ----------
 const yn = v => {
@@ -18,7 +27,8 @@ const yn = v => {
   if (v === 'limited') return 'limited';
   return 'yes';
 };
-const FEATS = [
+const tri = v => v === true ? 'yes' : v === false ? 'no' : null;
+const FEATS_OSM = [
   {k:'highchair', label:'Chaise haute', w:3, test:t => yn(t.highchair)},
   {k:'kids_area', label:'Coin jeux', w:3, test:t => {
     const v = [t.kids_area, t['kids_area:indoor'], t['kids_area:outdoor']].map(yn);
@@ -26,6 +36,13 @@ const FEATS = [
   {k:'changing_table', label:'Table à langer', w:2, test:t => yn(t.changing_table ?? t.diaper)},
   {k:'wheelchair', label:'Accès poussette', w:1, test:t => yn(t.wheelchair)},
   {k:'outdoor_seating', label:'Terrasse', w:1, test:t => yn(t.outdoor_seating)}
+];
+const FEATS_G = [
+  {k:'kids', label:'Adapté aux enfants', w:3, test:x => tri(x.goodForChildren)},
+  {k:'kids_menu', label:'Menu enfant', w:3, test:x => tri(x.menuForChildren)},
+  {k:'restroom', label:'Toilettes', w:2, test:x => tri(x.restroom)},
+  {k:'wheelchair', label:'Accès poussette', w:1, test:x => tri(x.accessibilityOptions?.wheelchairAccessibleEntrance)},
+  {k:'outdoor_seating', label:'Terrasse', w:1, test:x => tri(x.outdoorSeating)}
 ];
 const DIETS = [
   {k:'vegetarian', label:'Végétarien'},
@@ -35,12 +52,16 @@ const DIETS = [
   {k:'halal', label:'Halal'},
   {k:'kosher', label:'Casher'}
 ];
+const DIETS_G = DIETS.filter(d => d.k === 'vegetarian'); // Google n'indique que l'option végétarienne
+const featsOf = src => src === 'google' ? FEATS_G : FEATS_OSM;
+const dietsOf = src => src === 'google' ? DIETS_G : DIETS;
 const TYPES = [
   {k:'restaurant', label:'Restaurant'},
   {k:'fast_food', label:'Restauration rapide'},
   {k:'cafe', label:'Café, salon de thé'},
   {k:'ice_cream', label:'Glacier'}
 ];
+const GTYPES = {restaurant:['restaurant'], fast_food:['fast_food_restaurant'], cafe:['cafe', 'coffee_shop'], ice_cream:['ice_cream_shop']};
 const KIND = {restaurant:'Restaurant', fast_food:'Restauration rapide', cafe:'Café', ice_cream:'Glacier', food_court:'Aire de restauration'};
 const CUIS = {pizza:'pizza', italian:'italienne', french:'française', regional:'régionale', burger:'burgers', crepe:'crêperie', pancake:'crêpes', kebab:'kebab', japanese:'japonaise', sushi:'sushis', chinese:'chinoise', indian:'indienne', thai:'thaïe', vietnamese:'vietnamienne', asian:'asiatique', korean:'coréenne', lebanese:'libanaise', moroccan:'marocaine', turkish:'turque', greek:'grecque', spanish:'espagnole', portuguese:'portugaise', mexican:'mexicaine', tex_mex:'tex-mex', american:'américaine', african:'africaine', sandwich:'sandwichs', salad:'salades', chicken:'poulet', steak_house:'grillades', grill:'grillades', seafood:'fruits de mer', fish:'poisson', fish_and_chips:'fish and chips', vegetarian:'végétarienne', vegan:'végane', ice_cream:'glaces', coffee_shop:'café', tea:'thé', cake:'gâteaux', bagel:'bagels', brunch:'brunch', breakfast:'petit-déjeuner', savoyard:'savoyarde', alsatian:'alsacienne', lyonnaise:'lyonnaise', brasserie:'brasserie', international:'internationale', mediterranean:'méditerranéenne', oriental:'orientale', couscous:'couscous', noodle:'nouilles', ramen:'ramen', tapas:'tapas', bubble_tea:'bubble tea', donut:'beignets', friture:'friture', bistro:'bistrot', wok:'wok', poke:'poké'};
 const cuisLabel = c => c ? String(c).split(';').slice(0, 3).map(x => { x = x.trim().toLowerCase(); return CUIS[x] || x.replace(/_/g, ' '); }).join(', ') : '';
@@ -48,15 +69,24 @@ const cuisLabel = c => c ? String(c).split(';').slice(0, 3).map(x => { x = x.tri
 // ---------- Préférences (gardées sur ce téléphone) ----------
 const KEY = 'resto-famille-v1';
 let firstVisit = true;
-let prefs = {feats:['highchair','kids_area'], diets:[], types:['restaurant','fast_food'], radius:1000, sort:'fam', hideClosed:false, onlyConf:false, cuisine:''};
+let prefs = {feats:['kids','highchair','kids_area'], diets:[], types:['restaurant','fast_food'], radius:1000, sort:'fam', hideClosed:false, onlyConf:false, cuisine:''};
 try { const s = localStorage.getItem(KEY); if (s) { Object.assign(prefs, JSON.parse(s)); firstVisit = false; } } catch (e) {}
+if (!Array.isArray(prefs.feats)) prefs.feats = [];
+if (!Array.isArray(prefs.diets)) prefs.diets = [];
+if (!Array.isArray(prefs.types)) prefs.types = ['restaurant','fast_food'];
+if (!prefs.g1) { if (!prefs.feats.includes('kids')) prefs.feats.unshift('kids'); prefs.g1 = true; }
 const savePrefs = () => { try { localStorage.setItem(KEY, JSON.stringify(prefs)); } catch (e) {} };
 
 const chips = (el, list, sel, name) => {
   el.innerHTML = list.map(x => `<label class="chip"><input type="checkbox" name="${name}" value="${x.k}"${sel.includes(x.k) ? ' checked' : ''}><span>${esc(x.label)}</span></label>`).join('');
 };
-chips($('#fFeats'), FEATS, prefs.feats, 'feat');
-chips($('#fDiets'), DIETS, prefs.diets, 'diet');
+function drawChips() {
+  const src = modeSrc();
+  chips($('#fFeats'), featsOf(src), prefs.feats, 'feat');
+  chips($('#fDiets'), dietsOf(src), prefs.diets, 'diet');
+  $('#dietG').hidden = src !== 'google';
+}
+drawChips();
 chips($('#fTypes'), TYPES, prefs.types, 'type');
 $('#radius').value = String(prefs.radius);
 if (!$('#radius').value) { $('#radius').value = '1000'; prefs.radius = 1000; }
@@ -67,8 +97,9 @@ $('#cuisine').value = prefs.cuisine || '';
 if (firstVisit) $('#crit').open = true;
 
 function summary() {
-  const parts = FEATS.filter(f => prefs.feats.includes(f.k)).map(f => f.label)
-    .concat(DIETS.filter(d => prefs.diets.includes(d.k)).map(d => d.label));
+  const src = modeSrc();
+  const parts = featsOf(src).filter(f => prefs.feats.includes(f.k)).map(f => f.label)
+    .concat(dietsOf(src).filter(d => prefs.diets.includes(d.k)).map(d => d.label));
   parts.push(fmtDist(prefs.radius));
   $('#critSum').textContent = '· ' + parts.join(', ');
 }
@@ -108,6 +139,10 @@ function setBusy(b, label) {
   $('#locate').classList.toggle('busy', b);
   $('#locTxt').textContent = b ? (label || 'Recherche…') : 'Partager ma position';
 }
+// Recherche « restaurant » dans l'app ou le site Google Maps, autour d'un point (sans clé)
+const gAround = p => `https://www.google.com/maps/search/restaurant/@${p.lat.toFixed(5)},${p.lon.toFixed(5)},15z`;
+const safeG = u => /^https:\/\/(?:[a-z0-9-]+\.)*google\.[a-z.]+\/|^https:\/\/maps\.app\.goo\.gl\//i.test(u || '') ? u : '';
+const stem = w => { w = fold(w).trim(); return w.length > 4 ? w.replace(/(nne|ne|es|e|s)$/, '') : w; };
 
 // ---------- Horaires OpenStreetMap (pour « masquer les lieux fermés ») ----------
 const DAYS = ['Mo','Tu','We','Th','Fr','Sa','Su'];
@@ -216,14 +251,14 @@ function normalize(els, p) {
     const key = fold(t.name);
     const same = (byName.get(key) || []).find(o => dist(o.lat, o.lon, lat, lon) < 60);
     if (same) { if (Object.keys(t).length > Object.keys(same.t).length) { same.t = t; same.id = String(e.type || 'x')[0] + e.id; } continue; }
-    const o = {id:String(e.type || 'x')[0] + e.id, lat, lon, d:dist(p.lat, p.lon, lat, lon), t, name:t.name};
+    const o = {id:String(e.type || 'x')[0] + e.id, src:'osm', lat, lon, d:dist(p.lat, p.lon, lat, lon), t, name:t.name};
     if (!byName.has(key)) byName.set(key, []);
     byName.get(key).push(o);
     out.push(o);
   }
   for (const o of out) {
     const t = o.t;
-    o.f = {}; for (const f of FEATS) o.f[f.k] = f.test(t);
+    o.f = {}; for (const f of FEATS_OSM) o.f[f.k] = f.test(t);
     o.dt = {}; for (const d of DIETS) o.dt[d.k] = dietState(t, d.k);
     o.oh = t.opening_hours ? parseOH(t.opening_hours) : null;
     o.kind = KIND[t.amenity] || '';
@@ -231,17 +266,69 @@ function normalize(els, p) {
     o.site = webOf(t);
     o.cat = catOf(t);
     // Note famille : 1 étoile par équipement enfant confirmé (½ si « en partie »)
-    o.note = FEATS.reduce((s, f) => s + (o.f[f.k] === 'yes' ? 1 : o.f[f.k] === 'limited' ? .5 : 0), 0);
+    o.note = FEATS_OSM.reduce((s, f) => s + (o.f[f.k] === 'yes' ? 1 : o.f[f.k] === 'limited' ? .5 : 0), 0);
   }
   return out;
 }
+
+// ---------- Lieux Google Maps ----------
+function gType(x) {
+  const pr = x.primaryType || '', ty = x.types || [];
+  if (pr === 'ice_cream_shop') return 'ice_cream';
+  if (pr === 'cafe' || pr === 'coffee_shop') return 'cafe';
+  if (pr === 'fast_food_restaurant') return 'fast_food';
+  if (ty.includes('restaurant') || /restaurant/.test(pr)) return 'restaurant';
+  if (ty.includes('fast_food_restaurant')) return 'fast_food';
+  if (ty.includes('cafe') || ty.includes('coffee_shop')) return 'cafe';
+  if (ty.includes('ice_cream_shop')) return 'ice_cream';
+  return 'restaurant';
+}
+function catOfG(x, name) {
+  const pick = s => /ice_cream|gelato|dessert_shop/.test(s) ? 'ice'
+    : /pizza|italian/.test(s) ? 'pizza'
+    : /japanese|sushi|chinese|asian|thai|vietnamese|korean|ramen|indonesian/.test(s) ? 'asian'
+    : /hamburger|fast_food|american|sandwich|chicken|kebab/.test(s) ? 'burger'
+    : /cafe|coffee|tea_house|bakery|breakfast|brunch/.test(s) ? 'cafe' : '';
+  if (/creperie|crepe/.test(fold(name))) return 'crepe';
+  return pick(x.primaryType || '') || pick((x.types || []).join(' ')) || 'plate';
+}
+function gNorm(arr, p) {
+  const out = [];
+  for (const x of arr || []) {
+    const name = x.displayName?.text || '';
+    const lat = x.location?.latitude, lon = x.location?.longitude;
+    if (!x.id || !name || typeof lat !== 'number' || typeof lon !== 'number') continue;
+    if (x.businessStatus && x.businessStatus !== 'OPERATIONAL') continue;
+    const type = gType(x);
+    const o = {id:'g' + x.id, pid:x.id, src:'google', lat, lon, d:dist(p.lat, p.lon, lat, lon), name, t:{}, gtypes:[x.primaryType || ''].concat(x.types || [])};
+    o.f = {}; for (const f of FEATS_G) o.f[f.k] = f.test(x);
+    o.dt = {vegetarian:tri(x.servesVegetarianFood)};
+    o.open = x.currentOpeningHours?.openNow;          // true, false ou inconnu
+    o.kind = x.primaryTypeDisplayName?.text || KIND[type] || '';
+    o.cuis = '';
+    o.site = x.websiteUri ? webOf({website:x.websiteUri}) : null;
+    o.cat = catOfG(x, name);
+    o.rating = typeof x.rating === 'number' ? x.rating : null;
+    o.nAvis = +x.userRatingCount || 0;
+    o.note = o.rating || 0;
+    o.addr = x.shortFormattedAddress || x.formattedAddress || '';
+    o.gmaps = safeG(x.googleMapsUri);
+    out.push(o);
+  }
+  return out;
+}
+const gSnap = o => ({name:o.name, addr:o.addr, lat:o.lat, lon:o.lon, gmaps:o.gmaps});
+
 function famScore(o) {
   let s = 0;
-  for (const f of FEATS) {
+  for (const f of featsOf(o.src)) {
     const v = o.f[f.k];
     if (good(v)) s += (v === 'yes' ? f.w : f.w / 2) * (prefs.feats.includes(f.k) ? 3 : 1);
   }
-  for (const k of prefs.diets) { const v = o.dt[k]; if (v === 'yes') s += 3; else if (v === 'limited') s += 1.5; }
+  for (const d of dietsOf(o.src)) {
+    if (!prefs.diets.includes(d.k)) continue;
+    const v = o.dt[d.k]; if (v === 'yes') s += 3; else if (v === 'limited') s += 1.5;
+  }
   return s;
 }
 const fmtNote = n => String(n).replace('.', ',');
@@ -252,7 +339,7 @@ function dirLink(o) {
     : `https://www.google.com/maps/dir/?api=1&destination=${o.lat},${o.lon}${known ? `&travelmode=${w ? 'walking' : 'driving'}` : ''}`;
 }
 
-// ---------- Adresses (étiquettes OpenStreetMap, complétées par Nominatim) ----------
+// ---------- Adresses (Google, ou étiquettes OpenStreetMap complétées par Nominatim) ----------
 const addrCache = new Map(), pending = new Set();
 function addrFrom(o, a) {
   const t = o.t; a = a || {};
@@ -261,10 +348,11 @@ function addrFrom(o, a) {
   const loc = [t['addr:postcode'] || a.postcode, t['addr:city'] || a.city || a.town || a.village || a.municipality].filter(Boolean).join(' ');
   return road ? [street, loc].filter(Boolean).join(', ') : '';
 }
-const needLookup = o => !((o.t['addr:street'] || o.t['addr:place']) && (o.t['addr:city'] || o.t['addr:postcode']));
-const place = o => [o.name, addrFrom(o, addrCache.get(o.id)) || pos?.city || ''].filter(Boolean).join(', ');
+const addrOf = o => o.src === 'google' ? o.addr : addrFrom(o, addrCache.get(o.id));
+const needLookup = o => o.src !== 'google' && !((o.t['addr:street'] || o.t['addr:place']) && (o.t['addr:city'] || o.t['addr:postcode']));
+const place = o => [o.name, addrOf(o) || pos?.city || ''].filter(Boolean).join(', ');
 const gSearch = o => `https://www.google.com/search?q=${encodeURIComponent(place(o))}`;
-const gMaps = o => `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(place(o))}`;
+const gMaps = o => o.gmaps || `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(place(o))}`;
 
 async function fillAddresses(list) {
   const need = list.filter(o => needLookup(o) && !addrCache.has(o.id) && !pending.has(o.id)).slice(0, 50);
@@ -292,7 +380,7 @@ function paint(o) {
 }
 
 // ---------- État ----------
-let pos = null, places = [], current = [], shown = 30, searchCtl = null;
+let pos = null, places = [], current = [], shown = 30, searchCtl = null, searching = false;
 const byId = new Map();
 
 // ---------- Petits plaisirs : salutation, toast ----------
@@ -311,26 +399,93 @@ function toast(text) {
   clearTimeout(toastT); toastT = setTimeout(() => el.classList.remove('on'), 2200);
 }
 
+// ---------- Google : appels ----------
+const GFIELDS = ['id','displayName','shortFormattedAddress','formattedAddress','location','types','primaryType','primaryTypeDisplayName','businessStatus','rating','userRatingCount','websiteUri','googleMapsUri','currentOpeningHours','goodForChildren','menuForChildren','restroom','outdoorSeating','servesVegetarianFood','accessibilityOptions'].map(f => 'places.' + f).join(',');
+function gErr(status, j) {
+  const e = (j && j.error) || {};
+  const reason = ((e.details || []).find(d => d && d.reason) || {}).reason || '';
+  const msg = String(e.message || '');
+  if (reason === 'API_KEY_INVALID' || /API key not valid/i.test(msg)) return 'clé invalide (vérifiez qu\u2019elle est complète)';
+  if (reason === 'API_KEY_HTTP_REFERRER_BLOCKED' || /referer|referrer/i.test(msg)) return `clé limitée à un autre site (dans Google Cloud, autorisez ${location.origin}/*)`;
+  if (reason === 'API_KEY_SERVICE_BLOCKED') return 'la clé n\u2019autorise pas « Places API (New) »';
+  if (reason === 'SERVICE_DISABLED' || /has not been used|is disabled/i.test(msg)) return '« Places API (New) » n\u2019est pas activée dans Google Cloud';
+  if (reason === 'BILLING_DISABLED' || /billing/i.test(msg)) return 'facturation non activée dans Google Cloud';
+  if (status === 429 || e.status === 'RESOURCE_EXHAUSTED') return 'quota atteint (limite du jour ou du mois)';
+  return 'code ' + status + (msg ? ' : ' + msg.slice(0, 140) : '');
+}
+async function gPost(path, body, mask, signal, key = gkey) {
+  let r;
+  try {
+    r = await fetchT(GPLACES + path, {method:'POST', headers:{'Content-Type':'application/json', 'X-Goog-Api-Key':key, 'X-Goog-FieldMask':mask}, body:JSON.stringify(body), signal}, 15000);
+  } catch (e) { throw new Error(signal && signal.aborted ? 'annulé' : 'pas de réponse'); }
+  let j = null;
+  try { j = await r.json(); } catch (e) {}
+  if (!r.ok) throw new Error(gErr(r.status, j));
+  if (!j) throw new Error('réponse illisible');
+  return j;
+}
+async function viaGoogle(p, signal) {
+  const inc = [...new Set(prefs.types.flatMap(k => GTYPES[k] || []))];
+  if (!inc.length) return [];
+  const exc = TYPES.map(t => t.k).filter(k => !prefs.types.includes(k)).flatMap(k => GTYPES[k]).filter(t => !inc.includes(t));
+  const body = {includedTypes:inc, maxResultCount:20, rankPreference:prefs.sort === 'near' ? 'DISTANCE' : 'POPULARITY', languageCode:'fr',
+    locationRestriction:{circle:{center:{latitude:p.lat, longitude:p.lon}, radius:prefs.radius}}};
+  if (exc.length) body.excludedPrimaryTypes = exc;
+  const j = await gPost(':searchNearby', body, GFIELDS, signal);
+  return j.places || [];
+}
+async function geocodeG(q) {
+  const j = await gPost(':searchText', {textQuery:q, languageCode:'fr', pageSize:1}, 'places.location,places.formattedAddress', null);
+  const x = (j.places || [])[0];
+  if (!x || !x.location) return null;
+  return {lat:x.location.latitude, lon:x.location.longitude, label:String(x.formattedAddress || q).split(',').slice(0, 2).join(','), city:''};
+}
+
 // ---------- Favoris (gardés sur ce téléphone) ----------
+// Lieux Google : seul l'identifiant est gardé (règle de Google) ; nom et adresse sont redemandés à l'ouverture.
 const FKEY = 'resto-famille-favs';
 let favs = [];
 try { favs = JSON.parse(localStorage.getItem(FKEY) || '[]'); } catch (e) {}
 if (!Array.isArray(favs)) favs = [];
+const gInfo = new Map(); // identifiant Google → nom, adresse… (mémoire de la page seulement)
 const saveFavs = () => { try { localStorage.setItem(FKEY, JSON.stringify(favs)); } catch (e) {} };
 const isFav = id => favs.some(f => f.id === id);
 function renderFavs() {
   $('#favs').hidden = !favs.length;
-  $('#favList').innerHTML = favs.map(f => {
+  $('#favList').innerHTML = favs.map(f0 => {
+    const G = f0.src === 'google';
+    const f = G ? {...f0, ...(gInfo.get(f0.pid) || {})} : f0;
     const c = CATS.includes(f.cat) ? f.cat : 'plate';
-    const site = f.site && /^https?:\/\//i.test(f.site.url || '') ? f.site : null;
+    const site = !G && f.site && /^https?:\/\//i.test(f.site.url || '') ? f.site : null;
+    const name = f.name || (G ? (gkey ? 'Chargement…' : 'Lieu Google Maps') : '');
+    const gm = G ? (f.gmaps || `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(f.name || 'restaurant')}&query_place_id=${encodeURIComponent(f.pid || '')}`) : '';
+    const hasPos = f.lat != null && f.lon != null;
     return `<li class="fcard">
 <div class="top"><span class="ava sm c-${c}">${icon(c)}</span>
-<div class="ttl"><h3>${esc(f.name)}</h3>${f.note > 0 ? `<span class="stars sm" style="--p:${Math.min(5, +f.note || 0) * 20}%" aria-hidden="true"></span>` : ''}</div>
+<div class="ttl"><h3>${esc(name)}</h3>${!G && f.note > 0 ? `<span class="stars sm" style="--p:${Math.min(5, +f.note || 0) * 20}%" aria-hidden="true"></span>` : ''}</div>
 <button class="fav" type="button" data-fav="${esc(f.id)}" aria-pressed="true" aria-label="Retirer des favoris">${HEART}</button></div>
-${f.addr ? `<a class="fl" href="${esc(dirLink({lat:+f.lat, lon:+f.lon}))}" target="_blank" rel="noopener">${esc(f.addr)}</a>` : ''}
+${f.addr && hasPos ? `<a class="fl" href="${esc(dirLink({lat:+f.lat, lon:+f.lon}))}" target="_blank" rel="noopener">${esc(f.addr)}</a>` : ''}
 ${site ? `<a class="fl" href="${esc(site.url)}" target="_blank" rel="noopener">${esc(site.label)}</a>` : ''}
+${G ? `<a class="fl" href="${esc(gm)}" target="_blank" rel="noopener">Voir sur Google Maps</a>` : ''}
 </li>`;
   }).join('');
+}
+let gFavBusy = false;
+async function loadGFavs() {
+  if (!gkey || gFavBusy) return;
+  const need = favs.filter(f => f.src === 'google' && f.pid && !gInfo.has(f.pid)).slice(0, 15);
+  if (!need.length) return;
+  gFavBusy = true;
+  await Promise.all(need.map(async f => {
+    try {
+      const r = await fetchT(`${GPLACES}/${encodeURIComponent(f.pid)}?languageCode=fr`, {headers:{'X-Goog-Api-Key':gkey, 'X-Goog-FieldMask':'id,displayName,shortFormattedAddress,formattedAddress,location,googleMapsUri'}}, 15000);
+      if (!r.ok) return;
+      const x = await r.json();
+      gInfo.set(f.pid, {name:x.displayName?.text || '', addr:x.shortFormattedAddress || x.formattedAddress || '', lat:x.location?.latitude, lon:x.location?.longitude, gmaps:safeG(x.googleMapsUri)});
+    } catch (e) {}
+  }));
+  gFavBusy = false;
+  renderFavs();
 }
 function syncHearts() {
   document.querySelectorAll('.card [data-fav]').forEach(b => {
@@ -347,7 +502,8 @@ document.addEventListener('click', e => {
   else {
     const o = byId.get(id);
     if (!o) return;
-    favs.unshift({id:o.id, name:o.name, addr:addrFrom(o, addrCache.get(o.id)), site:o.site, lat:o.lat, lon:o.lon, note:o.note, cat:o.cat});
+    if (o.src === 'google') { gInfo.set(o.pid, gSnap(o)); favs.unshift({id:o.id, pid:o.pid, src:'google', cat:o.cat}); }
+    else favs.unshift({id:o.id, src:'osm', name:o.name, addr:addrFrom(o, addrCache.get(o.id)), site:o.site, lat:o.lat, lon:o.lon, note:o.note, cat:o.cat});
     toast('Ajouté à vos favoris \u2665');
   }
   saveFavs(); renderFavs(); syncHearts();
@@ -390,18 +546,27 @@ $('#addr').addEventListener('submit', async e => {
   if (m) { pos = {lat:+m[1], lon:+m[2], acc:0, label:q, city:''}; search(); return; }
   setBusy(true, 'Recherche…');
   say('', 'Recherche de l\'adresse…');
-  try {
-    const r = await nomi(`${NOMI}/search?format=jsonv2&limit=1&addressdetails=1&accept-language=fr&q=${encodeURIComponent(q)}`);
-    if (!r.ok) throw new Error('HTTP ' + r.status);
-    const j = await r.json();
-    if (!j.length) { setBusy(false); say('err', 'Adresse introuvable. Ajoutez la ville, par exemple « place Bellecour, Lyon ».'); return; }
-    const a = j[0].address || {};
-    pos = {lat:+j[0].lat, lon:+j[0].lon, acc:0, label:String(j[0].display_name || q).split(',').slice(0, 3).join(','), city:a.city || a.town || a.village || a.municipality || ''};
-    search();
-  } catch (err) {
-    setBusy(false);
-    say('err', 'Impossible de trouver cette adresse pour le moment. Vérifiez la connexion et réessayez.');
+  let found = null, failed = false;
+  if (gkey) { try { found = await geocodeG(q); } catch (err) { failed = true; } }
+  if (!found) {
+    try {
+      const r = await nomi(`${NOMI}/search?format=jsonv2&limit=1&addressdetails=1&accept-language=fr&q=${encodeURIComponent(q)}`);
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      const j = await r.json();
+      failed = false;
+      if (j.length) {
+        const a = j[0].address || {};
+        found = {lat:+j[0].lat, lon:+j[0].lon, label:String(j[0].display_name || q).split(',').slice(0, 3).join(','), city:a.city || a.town || a.village || a.municipality || ''};
+      }
+    } catch (err) { failed = true; }
   }
+  if (!found) {
+    setBusy(false);
+    say('err', failed ? 'Impossible de trouver cette adresse pour le moment. Vérifiez la connexion et réessayez.' : 'Adresse introuvable. Ajoutez la ville, par exemple « place Bellecour, Lyon ».');
+    return;
+  }
+  pos = {...found, acc:0};
+  search();
 });
 
 async function reverse(p) {
@@ -417,7 +582,7 @@ async function reverse(p) {
 }
 
 // ---------- Recherche des restaurants ----------
-let lastSource = '', lastTypes = '', srcNote = '';
+let lastSource = '', lastTypes = '', lastSort = '', srcNote = '';
 async function viaOverpass(p, signal) {
   const q = `[out:json][timeout:25];nwr["amenity"~"^(restaurant|fast_food|cafe|ice_cream|food_court)$"]["name"](around:${prefs.radius},${p.lat.toFixed(6)},${p.lon.toFixed(6)});out center;`;
   let r;
@@ -454,73 +619,99 @@ async function viaNominatim(p, signal) {
   if (!ok) throw new Error('pas de réponse');
   return els;
 }
-async function search() {
+async function search(fromCrit) {
   const p = pos;
   if (!p) return;
   if (searchCtl) searchCtl.abort();
   const ctl = searchCtl = new AbortController();
+  const dead = () => ctl.signal.aborted || ctl !== searchCtl;
+  searching = true;
   setBusy(true, 'Recherche…');
   say('', `Recherche des restaurants à moins de ${fmtDist(prefs.radius)}…`);
   $('#intro').hidden = true;
   $('#count').textContent = ''; $('#legend').hidden = true; $('#more').hidden = true;
   $('#list').innerHTML = '<li class="sk"></li>'.repeat(3);
 
-  let els = null, why = '';
-  let skip = false;
-  try { skip = Date.now() - (+localStorage.getItem(OVKEY) || 0) < 15 * 60000; } catch (e) {}
-  if (!skip) {
-    try {
-      els = await viaOverpass(p, ctl.signal);
-      lastSource = 'overpass';
-      try { localStorage.removeItem(OVKEY); } catch (e) {}
-    } catch (e) {
-      if (ctl.signal.aborted || ctl !== searchCtl) return;
-      why = e.message;
-      try { localStorage.setItem(OVKEY, String(Date.now())); } catch (x) {}
-    }
-  } else why = 'indisponible il y a peu';
-  if (!els) {
-    say('', 'Le serveur principal ne répond pas : j\u2019utilise le service de secours…');
-    try {
-      els = await viaNominatim(p, ctl.signal);
-      lastSource = 'nominatim';
-    } catch (e) {
-      if (ctl.signal.aborted || ctl !== searchCtl) return;
-      setBusy(false);
-      $('#list').innerHTML = '';
-      say('err', `Aucun service de restaurants n'a répondu (principal : ${why} ; secours : ${e.message}). Vérifiez la connexion internet, puis réessayez dans une minute.`);
-      return;
+  let gl = null, els = null, gwhy = '', why = '', src = '';
+  if (gkey) {
+    try { gl = await viaGoogle(p, ctl.signal); src = 'google'; }
+    catch (e) { if (dead()) return; gwhy = e.message; }
+  }
+  if (!gl) {
+    if (gwhy) say('', `Google Maps ne répond pas (${gwhy}) : j\u2019essaie OpenStreetMap…`);
+    let skip = false;
+    try { skip = Date.now() - (+localStorage.getItem(OVKEY) || 0) < 15 * 60000; } catch (e) {}
+    if (!skip) {
+      try {
+        els = await viaOverpass(p, ctl.signal);
+        src = 'overpass';
+        try { localStorage.removeItem(OVKEY); } catch (e) {}
+      } catch (e) {
+        if (dead()) return;
+        why = e.message;
+        try { localStorage.setItem(OVKEY, String(Date.now())); } catch (x) {}
+      }
+    } else why = 'indisponible il y a peu';
+    if (!els) {
+      say('', 'Le serveur OpenStreetMap principal ne répond pas : j\u2019utilise le service de secours…');
+      try {
+        els = await viaNominatim(p, ctl.signal);
+        src = 'nominatim';
+      } catch (e) {
+        if (dead()) return;
+        searching = false;
+        setBusy(false);
+        $('#list').innerHTML = '';
+        const parts = (gwhy ? [`Google Maps : ${gwhy}`] : []).concat([`OpenStreetMap : ${why} ; secours : ${e.message}`]);
+        say('err', '', `<strong>Aucun service de restaurants n'a répondu.</strong> ${esc(parts.join(' — '))}.<br>Vérifiez la connexion internet, puis réessayez. <a href="${esc(gAround(p))}" target="_blank" rel="noopener">Chercher dans Google Maps</a>`);
+        return;
+      }
     }
   }
-  if (ctl !== searchCtl) return;
+  if (dead()) return;
+  searching = false;
   setBusy(false);
   document.body.classList.add('used');
-  places = normalize(els, p).filter(o => o.d <= prefs.radius * 1.05);
-  lastTypes = prefs.types.join();
-  srcNote = lastSource === 'nominatim' ? `Serveur principal indisponible (${why}) : résultats du service de secours OpenStreetMap, 40 lieux au plus par type.` : '';
+  lastSource = src;
+  if (src === 'google') {
+    places = gNorm(gl, p).filter(o => o.d <= prefs.radius * 1.05);
+    for (const o of places) if (isFav(o.id)) gInfo.set(o.pid, gSnap(o));
+    renderFavs();
+  } else places = normalize(els, p).filter(o => o.d <= prefs.radius * 1.05);
+  lastTypes = prefs.types.join(); lastSort = prefs.sort;
+  srcNote = src === 'nominatim' ? `${gwhy ? 'Google Maps indisponible. ' : ''}Serveur OpenStreetMap principal indisponible (${why}) : résultats du service de secours, 40 lieux au plus par type.`
+    : src === 'overpass' && gwhy ? 'Résultats OpenStreetMap (Google Maps indisponible).' : '';
   shown = 30;
-  if (p.acc > 1000) say('err', `Position approximative (à ${fmtDist(p.acc)} près). Pour plus de précision : Réglages › Confidentialité et sécurité › Service de localisation › Sites web Safari › activer « Position exacte ».`);
+  if (gwhy) say('err', `Google Maps a refusé la recherche : ${gwhy}. Résultats OpenStreetMap en attendant.`);
+  else if (p.acc > 1000) say('err', `Position approximative (à ${fmtDist(p.acc)} près). Pour plus de précision : Réglages › Confidentialité et sécurité › Service de localisation › Sites web Safari › activer « Position exacte ».`);
   else say('', '');
   $('#intro').hidden = true;
-  if (window.innerWidth < 700) $('#crit').open = false;
+  if (!fromCrit && window.innerWidth < 700) $('#crit').open = false; // garder le panneau ouvert si on y règle quelque chose
   render();
 }
 
 // ---------- Affichage ----------
 let lastExtra = '';
 function renderCount() {
-  if (!pos) return;
+  if (!pos || searching || !lastSource) return;
   const n = current.length;
-  $('#count').innerHTML = `<strong>${n}</strong> lieu${n > 1 ? 'x' : ''} à moins de ${fmtDist(prefs.radius)}, ${esc(pos.label || '')}${lastExtra}${srcNote ? `<br><span class="mut">${esc(srcNote)}</span>` : ''}`;
+  const src = lastSource === 'google'
+    ? '<br><span class="mut">Résultats</span> <span class="gattr">Google Maps</span>'
+    : `<br><a class="gm" href="${esc(gAround(pos))}" target="_blank" rel="noopener">Voir aussi les restaurants dans Google Maps</a>`;
+  $('#count').innerHTML = `<strong>${n}</strong> lieu${n > 1 ? 'x' : ''} à moins de ${fmtDist(prefs.radius)}, ${esc(pos.label || '')}${lastExtra}${srcNote ? `<br><span class="mut">${esc(srcNote)}</span>` : ''}${src}`;
 }
 function card(o, i) {
-  const n = o.note;
-  const why = FEATS.filter(f => good(o.f[f.k])).map(f => f.label + (o.f[f.k] === 'limited' ? ' (en partie)' : ''))
-    .concat(DIETS.filter(d => good(o.dt[d.k])).map(d => d.label + (o.dt[d.k] === 'limited' ? ' (quelques plats)' : '')));
-  const addr = addrFrom(o, addrCache.get(o.id));
+  const G = o.src === 'google';
+  const why = featsOf(o.src).filter(f => good(o.f[f.k])).map(f => f.label + (o.f[f.k] === 'limited' ? ' (en partie)' : ''))
+    .concat(dietsOf(o.src).filter(d => good(o.dt[d.k])).map(d => d.label + (o.dt[d.k] === 'limited' ? ' (quelques plats)' : '')));
+  const addr = addrOf(o);
   const waiting = !addr && needLookup(o) && !addrCache.has(o.id);
-  const rate = n > 0
-    ? `<span class="stars" style="--p:${n * 20}%" aria-hidden="true"></span><strong>${fmtNote(n)}/5</strong><span class="lbl">note famille</span>`
+  let rate;
+  if (G) rate = o.rating != null
+    ? `<span class="stars" style="--p:${o.rating * 20}%" aria-hidden="true"></span><strong>${fmtNote(o.rating)}/5</strong><span class="lbl">${esc(o.nAvis.toLocaleString('fr-FR'))} avis Google</span>`
+    : `<span class="stars" style="--p:0%" aria-hidden="true"></span><span class="lbl">Pas encore d'avis Google</span>`;
+  else rate = o.note > 0
+    ? `<span class="stars" style="--p:${o.note * 20}%" aria-hidden="true"></span><strong>${fmtNote(o.note)}/5</strong><span class="lbl">note famille</span>`
     : `<span class="stars" style="--p:0%" aria-hidden="true"></span><span class="lbl">Pas de note : équipements enfants non renseignés</span>`;
   const addrA = addr
     ? `<a data-addr="${o.id}" href="${esc(dirLink(o))}" target="_blank" rel="noopener">${esc(addr)}</a>`
@@ -528,46 +719,54 @@ function card(o, i) {
   const site = o.site
     ? `<a href="${esc(o.site.url)}" target="_blank" rel="noopener">${esc(o.site.label)}</a>`
     : `<a class="soft" data-site="${o.id}" href="${esc(gSearch(o))}" target="_blank" rel="noopener">Non renseigné · chercher sur Google</a>`;
+  const open = G && o.open === true ? 'Ouvert' : G && o.open === false ? 'Fermé' : '';
   const fav = isFav(o.id);
-  const best = prefs.sort !== 'near' && i === 0 && n >= 3;
+  const best = prefs.sort !== 'near' && i === 0 && (G ? o.f.kids === 'yes' && (o.rating || 0) >= 4 : o.note >= 3);
   return `<li class="card" id="r-${o.id}" style="--i:${Math.min(i, 8)}">
 ${best ? '<span class="ribbon">Coup de cœur famille</span>' : ''}
 <div class="top"><span class="ava c-${o.cat}">${icon(o.cat)}</span>
-<div class="ttl"><h2>${esc(o.name)}</h2><p class="kind">${esc([o.kind, o.cuis, fmtDist(o.d)].filter(Boolean).join(' · '))}</p></div>
+<div class="ttl"><h2>${esc(o.name)}</h2><p class="kind">${esc([o.kind, o.cuis, fmtDist(o.d), open].filter(Boolean).join(' · '))}</p></div>
 <button class="fav" type="button" data-fav="${o.id}" aria-pressed="${fav}" aria-label="${fav ? 'Retirer des favoris' : 'Ajouter aux favoris'}">${HEART}</button></div>
 <div class="rate" style="--i:${Math.min(i, 8)}">${rate}</div>
 ${why.length ? `<p class="why">${why.map(w => `<span>${esc(w)}</span>`).join('')}</p>` : ''}
 <p class="line"><span class="k">Adresse</span>${addrA}</p>
 <p class="line"><span class="k">Site</span>${site}</p>
-<p class="line"><span class="k">Avis</span><a data-rev="${o.id}" href="${esc(gMaps(o))}" target="_blank" rel="noopener">Voir les avis Google</a></p>
+<p class="line"><span class="k">Avis</span><a data-rev="${o.id}" href="${esc(gMaps(o))}" target="_blank" rel="noopener">${G ? 'Voir sur Google Maps (avis, photos)' : 'Voir les avis Google'}</a></p>
 </li>`;
 }
 
 function render() {
   if (!pos) return;
   const now = new Date();
-  const cq = fold((prefs.cuisine || '').trim());
+  const words = String(prefs.cuisine || '').split(',').map(stem).filter(Boolean);
   let hiddenNo = 0, hiddenClosed = 0;
   const list = places.filter(o => {
-    const type = o.t.amenity === 'food_court' ? 'restaurant' : o.t.amenity;
-    if (!prefs.types.includes(type)) return false;
-    if (cq && !fold([o.name, o.t.cuisine, o.cuis].join(' ')).includes(cq)) return false;
-    const imp = prefs.feats.map(k => o.f[k]).concat(prefs.diets.map(k => o.dt[k]));
+    const G = o.src === 'google';
+    if (!G) { const type = o.t.amenity === 'food_court' ? 'restaurant' : o.t.amenity; if (!prefs.types.includes(type)) return false; }
+    if (words.length) {
+      const hay = fold([o.name, o.t.cuisine, o.cuis, o.kind].concat(o.gtypes || []).join(' '));
+      if (!words.some(w => hay.includes(w))) return false;
+    }
+    const fk = featsOf(o.src).map(f => f.k), dk = dietsOf(o.src).map(d => d.k);
+    const imp = prefs.feats.filter(k => fk.includes(k)).map(k => o.f[k]).concat(prefs.diets.filter(k => dk.includes(k)).map(k => o.dt[k]));
     if (imp.includes('no')) { hiddenNo++; return false; }
     if (prefs.onlyConf && !imp.every(good)) return false;
-    if (prefs.hideClosed && o.oh && !isOpen(o.oh, now)) { hiddenClosed++; return false; }
+    if (prefs.hideClosed && (G ? o.open === false : (o.oh && !isOpen(o.oh, now)))) { hiddenClosed++; return false; }
     return true;
   });
   for (const o of list) o.score = famScore(o);
-  list.sort(prefs.sort === 'near' ? (a, b) => a.d - b.d : (a, b) => b.note - a.note || b.score - a.score || a.d - b.d);
+  list.sort(prefs.sort === 'near' ? (a, b) => a.d - b.d : (a, b) => b.note - a.note || b.score - a.score || (b.nAvis || 0) - (a.nAvis || 0) || a.d - b.d);
   current = list;
   byId.clear();
   for (const o of list) byId.set(o.id, o);
 
   lastExtra = '';
-  if (hiddenNo) lastExtra += `<br><span class="mut">${hiddenNo} autre${hiddenNo > 1 ? 's' : ''} masqué${hiddenNo > 1 ? 's' : ''} : ils indiquent ne pas avoir un de vos critères.</span>`;
+  if (hiddenNo) lastExtra += `<br><span class="mut">${hiddenNo} autre${hiddenNo > 1 ? 's' : ''} masqué${hiddenNo > 1 ? 's : ils indiquent' : ' : il indique'} ne pas avoir un de vos critères.</span>`;
   if (hiddenClosed) lastExtra += `<br><span class="mut">${hiddenClosed} fermé${hiddenClosed > 1 ? 's' : ''} en ce moment, masqué${hiddenClosed > 1 ? 's' : ''}.</span>`;
   renderCount();
+  $('#legend').textContent = lastSource === 'google'
+    ? 'Note : moyenne des avis Google, sur 5. Pastilles vertes : informations indiquées par Google.'
+    : 'Note famille : 1 étoile par équipement enfant confirmé. Avis des clients : « Voir les avis Google ».';
   $('#legend').hidden = !list.length;
 
   if (!places.length) {
@@ -583,20 +782,89 @@ function render() {
 $('#more').addEventListener('click', () => { shown += 30; render(); });
 
 // ---------- Critères ----------
-$('#crit').addEventListener('change', () => {
+$('#crit').addEventListener('change', e => {
+  if (e.target.closest('#gBox')) return;
   const oldR = prefs.radius;
   const vals = n => [...document.querySelectorAll(`input[name=${n}]:checked`)].map(i => i.value);
-  prefs.feats = vals('feat'); prefs.diets = vals('diet'); prefs.types = vals('type');
+  const shownOf = n => [...document.querySelectorAll(`input[name=${n}]`)].map(i => i.value);
+  // les critères de l'autre source (cases non affichées) sont gardés
+  prefs.feats = prefs.feats.filter(k => !shownOf('feat').includes(k)).concat(vals('feat'));
+  prefs.diets = prefs.diets.filter(k => !shownOf('diet').includes(k)).concat(vals('diet'));
+  prefs.types = vals('type');
   prefs.radius = +$('#radius').value; prefs.sort = $('#sort').value;
   prefs.hideClosed = $('#hideClosed').checked; prefs.onlyConf = $('#onlyConf').checked;
   prefs.cuisine = $('#cuisine').value;
   savePrefs(); summary();
-  if (pos && (prefs.radius !== oldR || (lastSource === 'nominatim' && prefs.types.join() !== lastTypes))) search(); else render();
+  const typesChanged = prefs.types.join() !== lastTypes;
+  if (pos && (prefs.radius !== oldR || ((lastSource === 'nominatim' || lastSource === 'google') && typesChanged) || (lastSource === 'google' && prefs.sort !== lastSort))) search(true); else render();
 });
 $('#cuisine').addEventListener('input', () => { prefs.cuisine = $('#cuisine').value; savePrefs(); render(); });
 
+// ---------- Clé Google Maps (gardée sur ce téléphone seulement) ----------
+const KEYRE = /^AIza[0-9A-Za-z_\-]{35}$/;
+function keyState(text, kind) { const el = $('#gState'); el.textContent = text; el.className = 'hint' + (kind ? ' ' + kind : ''); }
+function showKey() {
+  $('#gDel').hidden = !gkey;
+  $('#gKey').value = '';
+  $('#gKey').placeholder = gkey ? `Clé ${gkey.slice(0, 4)}…${gkey.slice(-4)}` : 'Collez votre clé (AIza…)';
+  $('#gSave').textContent = gkey ? 'Remplacer' : 'Enregistrer';
+  keyState(gkey ? 'Clé enregistrée sur ce téléphone : les recherches passent par Google Maps.' : 'Sans clé, l\u2019app cherche dans OpenStreetMap (gratuit, sans compte).');
+}
+$('#gSave').addEventListener('click', async () => {
+  const v = $('#gKey').value.replace(/\s+/g, '');
+  if (!KEYRE.test(v)) {
+    keyState(v ? 'Ce texte ne ressemble pas à une clé Google : elle commence par « AIza » et fait 39 caractères.' : 'Collez d\u2019abord votre clé dans la case.', 'bad');
+    return;
+  }
+  $('#gSave').disabled = true;
+  keyState('Vérification de la clé auprès de Google…');
+  const c = pos || {lat:48.8566, lon:2.3522};
+  let note = 'Clé acceptée par Google \u2713 Elle reste sur ce téléphone. Les recherches passent maintenant par Google Maps.', kind = 'ok';
+  try {
+    await gPost(':searchNearby', {includedTypes:['restaurant'], maxResultCount:1, locationRestriction:{circle:{center:{latitude:c.lat, longitude:c.lon}, radius:1000}}}, 'places.id', null, v);
+  } catch (e) {
+    if (e.message !== 'pas de réponse') { $('#gSave').disabled = false; keyState(`Google refuse cette clé : ${e.message}.`, 'bad'); return; }
+    note = 'Google ne répond pas pour le moment (connexion ?) : la clé est enregistrée et sera essayée à la prochaine recherche.'; kind = 'bad';
+  }
+  $('#gSave').disabled = false;
+  gkey = v;
+  try { localStorage.setItem(GKEY, v); } catch (e) {}
+  drawChips(); summary(); showKey(); keyState(note, kind);
+  renderFavs(); loadGFavs();
+  if (pos) search(true);
+});
+$('#gKey').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); $('#gSave').click(); } });
+$('#gDel').addEventListener('click', () => {
+  gkey = '';
+  try { localStorage.removeItem(GKEY); } catch (e) {}
+  drawChips(); summary(); showKey();
+  keyState('Clé retirée de ce téléphone : l\u2019app cherche dans OpenStreetMap.');
+  renderFavs();
+  if (pos) search(true);
+});
+$('#gSite').textContent = location.origin + '/*';
+
+// ---------- Mise à jour automatique (sinon l'iPhone peut garder une ancienne version) ----------
+async function checkVersion() {
+  try {
+    const r = await fetch('version.json?t=' + Date.now(), {cache:'no-store'});
+    if (!r.ok) return;
+    const v = String((await r.json()).v || '');
+    if (!v || v === APP_VERSION) return;
+    let tried = '';
+    try { tried = sessionStorage.getItem('resto-famille-maj') || ''; } catch (e) {}
+    if (tried === v) return; // déjà rechargé pour cette version : pas de boucle
+    try { sessionStorage.setItem('resto-famille-maj', v); } catch (e) {}
+    location.reload();
+  } catch (e) {}
+}
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') checkVersion(); });
+
 summary();
 greet();
+showKey();
 renderFavs();
+loadGFavs();
+checkVersion();
 if (isApple && /Mobile/.test(navigator.userAgent) && !navigator.standalone) $('#install').hidden = false;
 })();

@@ -56,11 +56,11 @@ body:not(.used) .big::after{animation:ring 2.4s ease-out infinite}
 
 /* ---------- Critères ---------- */
 #crit{margin-top:14px;border-radius:20px;background:var(--card);box-shadow:var(--shadow)}
-#crit summary{min-height:56px;display:flex;align-items:center;gap:8px;padding:0 16px;font-weight:700;cursor:pointer;list-style:none}
-#crit summary::-webkit-details-marker{display:none}
-#crit summary::after{content:"";margin-left:auto;flex:none;width:9px;height:9px;border-right:2.5px solid;border-bottom:2.5px solid;transform:rotate(45deg) translateY(-3px)}
-#crit[open] summary::after{transform:rotate(-135deg)}
-#crit summary b{flex:none;white-space:nowrap}
+#crit>summary{min-height:56px;display:flex;align-items:center;gap:8px;padding:0 16px;font-weight:700;cursor:pointer;list-style:none}
+#crit>summary::-webkit-details-marker{display:none}
+#crit>summary::after{content:"";margin-left:auto;flex:none;width:9px;height:9px;border-right:2.5px solid;border-bottom:2.5px solid;transform:rotate(45deg) translateY(-3px)}
+#crit[open]>summary::after{transform:rotate(-135deg)}
+#crit>summary b{flex:none;white-space:nowrap}
 #critSum{flex:1;font-weight:400;color:var(--mut);font-size:15px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .crit{padding:4px 16px 18px;display:grid;gap:16px}
 fieldset{border:0;padding:0;margin:0}
@@ -144,3 +144,18 @@ footer{color:var(--mut);font-size:14px;padding-top:28px;padding-bottom:max(28px,
  .c-pizza,.c-plate{--c:#ff6a5c}.c-burger{--c:#ffb933}.c-crepe{--c:#ff9e57}.c-asian{--c:#4fd1b0}.c-ice{--c:#ff7fb0}.c-cafe{--c:#d49a74}
 }
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+
+/* ---------- Google Maps ---------- */
+.gattr{font-family:Roboto,-apple-system,"Helvetica Neue",Arial,sans-serif;font-weight:400;font-size:14px;color:#5e5e5e;white-space:nowrap;letter-spacing:0}
+#count a.gm{color:var(--link);font-weight:600;font-size:15px;text-decoration:none}
+.keyrow{display:flex;gap:8px;margin-top:10px}
+.crit .keyrow input[type=text]{flex:1;width:auto;margin-top:0}
+.keyrow .btn{flex:none;border:2px solid var(--line);box-shadow:none}
+.hint.ok{color:var(--basil);font-weight:600}
+.hint.bad{color:var(--link);font-weight:600}
+.linkbtn{display:block;border:0;background:none;padding:10px 0 0;color:var(--link);font-weight:600;font-size:15px;text-decoration:underline;cursor:pointer}
+.how{margin-top:12px}
+.how summary{cursor:pointer;color:var(--link);font-weight:600;font-size:15px;min-height:44px;display:flex;align-items:center}
+.how ol{margin:.5em 0 0;padding-left:1.3em;font-size:15px}
+.how li{margin:.35em 0;overflow-wrap:anywhere}
+@media (prefers-color-scheme:dark){.gattr{color:#fff}}
