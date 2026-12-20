@@ -82,7 +82,7 @@ function dist(a, b, c, d) {
   const x = Math.sin((c - a) * r / 2) ** 2 + Math.cos(a * r) * Math.cos(c * r) * Math.sin((d - b) * r / 2) ** 2;
   return 2 * R * Math.asin(Math.sqrt(x));
 }
-function fmtDist(m) { return m < 1000 ? `${Math.max(10, Math.round(m / 10) * 10)} m` : `${(m / 1000).toFixed(m < 10000 ? 1 : 0).replace('.', ',').replace(',0', '')} km`; }
+function fmtDist(m) { return m < 1000 ? `${Math.max(10, Math.round(m / 10) * 10)}\u00a0m` : `${(m / 1000).toFixed(m < 10000 ? 1 : 0).replace('.', ',').replace(',0', '')}\u00a0km`; }
 function fetchT(url, opt = {}, ms = 20000) {
   const c = new AbortController();
   const t = setTimeout(() => c.abort(), ms);
@@ -184,6 +184,20 @@ function dietState(t, k) {
   return null;
 }
 const good = v => v === 'yes' || v === 'limited';
+const CATS = ['pizza','burger','crepe','asian','ice','cafe','plate'];
+function catOf(t) {
+  const c = fold(t.cuisine), a = t.amenity;
+  if (a === 'ice_cream' || /ice_cream|gelato|frozen_yogurt/.test(c)) return 'ice';
+  if (/pizza|italian/.test(c)) return 'pizza';
+  if (/crepe|pancake|breton/.test(c)) return 'crepe';
+  if (/sushi|japanese|chinese|asian|thai|vietnamese|korean|ramen|noodle|wok|poke/.test(c)) return 'asian';
+  if (/burger|american|hot_dog|chicken|sandwich|kebab/.test(c)) return 'burger';
+  if (a === 'cafe' || /coffee|tea|cake|bakery|brunch|breakfast/.test(c)) return 'cafe';
+  if (a === 'fast_food') return 'burger';
+  return 'plate';
+}
+const icon = c => `<svg aria-hidden="true"><use href="#i-${CATS.includes(c) ? c : 'plate'}"/></svg>`;
+const HEART = '<svg aria-hidden="true"><use href="#i-heart"/></svg>';
 function normalize(els, p) {
   const out = [], byName = new Map();
   for (const e of els) {
@@ -206,6 +220,7 @@ function normalize(els, p) {
     o.kind = KIND[t.amenity] || '';
     o.cuis = cuisLabel(t.cuisine);
     o.site = webOf(t);
+    o.cat = catOf(t);
     // Note famille : 1 étoile par équipement enfant confirmé (½ si « en partie »)
     o.note = FEATS.reduce((s, f) => s + (o.f[f.k] === 'yes' ? 1 : o.f[f.k] === 'limited' ? .5 : 0), 0);
   }
@@ -222,10 +237,10 @@ function famScore(o) {
 }
 const fmtNote = n => String(n).replace('.', ',');
 function dirLink(o) {
-  const w = o.d < 2000;
+  const known = typeof o.d === 'number', w = known && o.d < 2000;
   return isApple
-    ? `https://maps.apple.com/?daddr=${o.lat},${o.lon}&dirflg=${w ? 'w' : 'd'}`
-    : `https://www.google.com/maps/dir/?api=1&destination=${o.lat},${o.lon}&travelmode=${w ? 'walking' : 'driving'}`;
+    ? `https://maps.apple.com/?daddr=${o.lat},${o.lon}${known ? `&dirflg=${w ? 'w' : 'd'}` : ''}`
+    : `https://www.google.com/maps/dir/?api=1&destination=${o.lat},${o.lon}${known ? `&travelmode=${w ? 'walking' : 'driving'}` : ''}`;
 }
 
 // ---------- Adresses (étiquettes OpenStreetMap, complétées par Nominatim) ----------
@@ -269,6 +284,67 @@ function paint(o) {
 
 // ---------- État ----------
 let pos = null, places = [], current = [], shown = 30, searchCtl = null;
+const byId = new Map();
+
+// ---------- Petits plaisirs : salutation, toast ----------
+function greet() {
+  const h = new Date().getHours();
+  $('#hello').textContent = h >= 6 && h < 10 ? 'Bonjour ! Un petit-déjeuner en famille ?'
+    : h >= 10 && h < 11 ? 'Une petite faim ?'
+    : h >= 11 && h < 14 ? 'C\u2019est l\u2019heure du déjeuner !'
+    : h >= 14 && h < 17 ? 'Une pause goûter ?'
+    : h >= 17 && h < 22 ? 'Ce soir, on dîne où ?'
+    : 'Une envie de dernière minute ?';
+}
+let toastT = 0;
+function toast(text) {
+  const el = $('#toast'); el.textContent = text; el.classList.add('on');
+  clearTimeout(toastT); toastT = setTimeout(() => el.classList.remove('on'), 2200);
+}
+
+// ---------- Favoris (gardés sur ce téléphone) ----------
+const FKEY = 'resto-famille-favs';
+let favs = [];
+try { favs = JSON.parse(localStorage.getItem(FKEY) || '[]'); } catch (e) {}
+if (!Array.isArray(favs)) favs = [];
+const saveFavs = () => { try { localStorage.setItem(FKEY, JSON.stringify(favs)); } catch (e) {} };
+const isFav = id => favs.some(f => f.id === id);
+function renderFavs() {
+  $('#favs').hidden = !favs.length;
+  $('#favList').innerHTML = favs.map(f => {
+    const c = CATS.includes(f.cat) ? f.cat : 'plate';
+    const site = f.site && /^https?:\/\//i.test(f.site.url || '') ? f.site : null;
+    return `<li class="fcard">
+<div class="top"><span class="ava sm c-${c}">${icon(c)}</span>
+<div class="ttl"><h3>${esc(f.name)}</h3>${f.note > 0 ? `<span class="stars sm" style="--p:${Math.min(5, +f.note || 0) * 20}%" aria-hidden="true"></span>` : ''}</div>
+<button class="fav" type="button" data-fav="${esc(f.id)}" aria-pressed="true" aria-label="Retirer des favoris">${HEART}</button></div>
+${f.addr ? `<a class="fl" href="${esc(dirLink({lat:+f.lat, lon:+f.lon}))}" target="_blank" rel="noopener">${esc(f.addr)}</a>` : ''}
+${site ? `<a class="fl" href="${esc(site.url)}" target="_blank" rel="noopener">${esc(site.label)}</a>` : ''}
+</li>`;
+  }).join('');
+}
+function syncHearts() {
+  document.querySelectorAll('.card [data-fav]').forEach(b => {
+    const on = isFav(b.dataset.fav);
+    b.setAttribute('aria-pressed', on);
+    b.setAttribute('aria-label', on ? 'Retirer des favoris' : 'Ajouter aux favoris');
+  });
+}
+document.addEventListener('click', e => {
+  const b = e.target.closest('[data-fav]');
+  if (!b) return;
+  const id = b.dataset.fav;
+  if (isFav(id)) { favs = favs.filter(f => f.id !== id); toast('Retiré de vos favoris'); }
+  else {
+    const o = byId.get(id);
+    if (!o) return;
+    favs.unshift({id:o.id, name:o.name, addr:addrFrom(o, addrCache.get(o.id)), site:o.site, lat:o.lat, lon:o.lon, note:o.note, cat:o.cat});
+    toast('Ajouté à vos favoris \u2665');
+  }
+  saveFavs(); renderFavs(); syncHearts();
+  const btn = document.querySelector(`.card [data-fav="${CSS.escape(id)}"]`);
+  if (btn) { btn.classList.remove('pop'); void btn.offsetWidth; btn.classList.add('pop'); }
+});
 
 // ---------- Position ----------
 function geoError(err) {
@@ -290,7 +366,7 @@ $('#locate').addEventListener('click', () => {
   setBusy(true, 'Localisation…');
   say('', 'Recherche de votre position…');
   navigator.geolocation.getCurrentPosition(p => {
-    pos = {lat:p.coords.latitude, lon:p.coords.longitude, acc:p.coords.accuracy || 0, label:'votre position', city:''};
+    pos = {lat:p.coords.latitude, lon:p.coords.longitude, acc:p.coords.accuracy || 0, label:'autour de vous', city:''};
     reverse(pos);
     search();
   }, err => { setBusy(false); geoError(err); }, {enableHighAccuracy:true, timeout:15000, maximumAge:60000});
@@ -339,6 +415,9 @@ async function search() {
   const ctl = searchCtl = new AbortController();
   setBusy(true, 'Recherche…');
   say('', `Recherche des restaurants à moins de ${fmtDist(prefs.radius)}…`);
+  $('#intro').hidden = true;
+  $('#count').textContent = ''; $('#legend').hidden = true; $('#more').hidden = true;
+  $('#list').innerHTML = '<li class="sk"></li>'.repeat(3);
   const q = `[out:json][timeout:25];nwr["amenity"~"^(restaurant|fast_food|cafe|ice_cream|food_court)$"]["name"](around:${prefs.radius},${p.lat.toFixed(6)},${p.lon.toFixed(6)});out center;`;
   let data = null;
   for (const url of OVERPASS) {
@@ -353,7 +432,8 @@ async function search() {
   }
   if (ctl !== searchCtl) return;
   setBusy(false);
-  if (!data) { say('err', 'Le service de restaurants ne répond pas (surchargé ou pas de réseau). Réessayez dans une minute.'); return; }
+  if (!data) { $('#list').innerHTML = ''; say('err', 'Le service de restaurants ne répond pas (surchargé ou pas de réseau). Réessayez dans une minute.'); return; }
+  document.body.classList.add('used');
   places = normalize(data.elements || [], p);
   shown = 30;
   if (p.acc > 1000) say('err', `Position approximative (à ${fmtDist(p.acc)} près). Pour plus de précision : Réglages › Confidentialité et sécurité › Service de localisation › Sites web Safari › activer « Position exacte ».`);
@@ -370,7 +450,7 @@ function renderCount() {
   const n = current.length;
   $('#count').innerHTML = `<strong>${n}</strong> lieu${n > 1 ? 'x' : ''} à moins de ${fmtDist(prefs.radius)}, ${esc(pos.label || '')}${lastExtra}`;
 }
-function card(o) {
+function card(o, i) {
   const n = o.note;
   const why = FEATS.filter(f => good(o.f[f.k])).map(f => f.label + (o.f[f.k] === 'limited' ? ' (en partie)' : ''))
     .concat(DIETS.filter(d => good(o.dt[d.k])).map(d => d.label + (o.dt[d.k] === 'limited' ? ' (quelques plats)' : '')));
@@ -385,11 +465,15 @@ function card(o) {
   const site = o.site
     ? `<a href="${esc(o.site.url)}" target="_blank" rel="noopener">${esc(o.site.label)}</a>`
     : `<a class="soft" data-site="${o.id}" href="${esc(gSearch(o))}" target="_blank" rel="noopener">Non renseigné · chercher sur Google</a>`;
-  return `<li class="card" id="r-${o.id}">
-<div class="top"><h2>${esc(o.name)}</h2><span class="dist">${fmtDist(o.d)}</span></div>
-${o.kind || o.cuis ? `<p class="kind">${esc([o.kind, o.cuis].filter(Boolean).join(' · '))}</p>` : ''}
-<div class="rate">${rate}</div>
-${why.length ? `<p class="why">${why.map(esc).join(' · ')}</p>` : ''}
+  const fav = isFav(o.id);
+  const best = prefs.sort !== 'near' && i === 0 && n >= 3;
+  return `<li class="card" id="r-${o.id}" style="--i:${Math.min(i, 8)}">
+${best ? '<span class="ribbon">Coup de cœur famille</span>' : ''}
+<div class="top"><span class="ava c-${o.cat}">${icon(o.cat)}</span>
+<div class="ttl"><h2>${esc(o.name)}</h2><p class="kind">${esc([o.kind, o.cuis, fmtDist(o.d)].filter(Boolean).join(' · '))}</p></div>
+<button class="fav" type="button" data-fav="${o.id}" aria-pressed="${fav}" aria-label="${fav ? 'Retirer des favoris' : 'Ajouter aux favoris'}">${HEART}</button></div>
+<div class="rate" style="--i:${Math.min(i, 8)}">${rate}</div>
+${why.length ? `<p class="why">${why.map(w => `<span>${esc(w)}</span>`).join('')}</p>` : ''}
 <p class="line"><span class="k">Adresse</span>${addrA}</p>
 <p class="line"><span class="k">Site</span>${site}</p>
 <p class="line"><span class="k">Avis</span><a data-rev="${o.id}" href="${esc(gMaps(o))}" target="_blank" rel="noopener">Voir les avis Google</a></p>
@@ -414,6 +498,8 @@ function render() {
   for (const o of list) o.score = famScore(o);
   list.sort(prefs.sort === 'near' ? (a, b) => a.d - b.d : (a, b) => b.note - a.note || b.score - a.score || a.d - b.d);
   current = list;
+  byId.clear();
+  for (const o of list) byId.set(o.id, o);
 
   lastExtra = '';
   if (hiddenNo) lastExtra += `<br><span class="mut">${hiddenNo} autre${hiddenNo > 1 ? 's' : ''} masqué${hiddenNo > 1 ? 's' : ''} : ils indiquent ne pas avoir un de vos critères.</span>`;
@@ -447,5 +533,7 @@ $('#crit').addEventListener('change', () => {
 $('#cuisine').addEventListener('input', () => { prefs.cuisine = $('#cuisine').value; savePrefs(); render(); });
 
 summary();
+greet();
+renderFavs();
 if (isApple && /Mobile/.test(navigator.userAgent) && !navigator.standalone) $('#install').hidden = false;
 })();

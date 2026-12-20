@@ -12,7 +12,9 @@ Application web pour iPhone (et tout téléphone) qui trouve, autour de votre po
   - un lien **« Voir les avis Google »** pour les avis des clients.
 - **Restaurants** : données OpenStreetMap via l'API Overpass (gratuite, sans clé).
 - **Adresses** : étiquettes OpenStreetMap, complétées par le service Nominatim (une seule requête pour toute la liste).
-- Les critères choisis sont gardés sur le téléphone. La position n'est pas enregistrée.
+- **Favoris** : touchez le cœur d'un restaurant pour le retrouver en haut de l'app à chaque visite.
+- Design appétissant : salutation selon l'heure, icône par type de cuisine, étoiles animées, ruban « Coup de cœur famille » pour le mieux noté, thème sombre automatique.
+- Les critères et les favoris sont gardés sur le téléphone. La position n'est pas enregistrée.
 
 ## Mise en ligne (GitHub Pages)
 
