@@ -83,18 +83,12 @@ function dist(a, b, c, d) {
   return 2 * R * Math.asin(Math.sqrt(x));
 }
 function fmtDist(m) { return m < 1000 ? `${Math.max(10, Math.round(m / 10) * 10)} m` : `${(m / 1000).toFixed(m < 10000 ? 1 : 0).replace('.', ',').replace(',0', '')} km`; }
-const walk = m => Math.max(1, Math.round(m / 75));
 function fetchT(url, opt = {}, ms = 20000) {
   const c = new AbortController();
   const t = setTimeout(() => c.abort(), ms);
   const outer = opt.signal;
   if (outer) { if (outer.aborted) c.abort(); else outer.addEventListener('abort', () => c.abort(), {once:true}); }
   return fetch(url, {...opt, signal:c.signal}).finally(() => clearTimeout(t));
-}
-let toastT = 0;
-function toast(text) {
-  const el = $('#toast'); el.textContent = text; el.classList.add('on');
-  clearTimeout(toastT); toastT = setTimeout(() => el.classList.remove('on'), 2600);
 }
 function say(kind, text, html) {
   const el = $('#msg'); el.className = 'msg' + (kind ? ' ' + kind : '');
@@ -106,7 +100,7 @@ function setBusy(b, label) {
   $('#locTxt').textContent = b ? (label || 'Recherche…') : 'Partager ma position';
 }
 
-// ---------- Horaires OpenStreetMap (formats courants) ----------
+// ---------- Horaires OpenStreetMap (pour « masquer les lieux fermés ») ----------
 const DAYS = ['Mo','Tu','We','Th','Fr','Sa','Su'];
 function expandDays(spec) {
   const out = new Set();
@@ -154,34 +148,31 @@ function parseOH(s) {
   }
   return any ? {week} : null;
 }
-const hhmm = m => { m = ((m % 1440) + 1440) % 1440; const h = Math.floor(m / 60), mm = m % 60; return `${h}h${mm ? String(mm).padStart(2, '0') : ''}`; };
-function openInfo(oh, now) {
-  if (oh.always) return {open:true, text:'Ouvert 24 h/24'};
+function isOpen(oh, now) {
+  if (oh.always) return true;
   const d = (now.getDay() + 6) % 7, y = (d + 6) % 7, mins = now.getHours() * 60 + now.getMinutes();
-  const today = oh.week[d] || [], yest = oh.week[y] || [];
-  for (const [a, b] of today) if (b > a ? (mins >= a && mins < b) : mins >= a) return {open:true, text:`Ouvert · ferme à ${hhmm(b)}`};
-  for (const [a, b] of yest) if (b <= a && mins < b) return {open:true, text:`Ouvert · ferme à ${hhmm(b)}`};
-  const next = today.map(([a]) => a).filter(a => a > mins).sort((p, q) => p - q)[0];
-  return {open:false, text: next != null ? `Fermé · ouvre à ${hhmm(next)}` : 'Fermé maintenant'};
+  for (const [a, b] of oh.week[d] || []) if (b > a ? (mins >= a && mins < b) : mins >= a) return true;
+  for (const [a, b] of oh.week[y] || []) if (b <= a && mins < b) return true;
+  return false;
 }
-const DFR = {Mo:'lun', Tu:'mar', We:'mer', Th:'jeu', Fr:'ven', Sa:'sam', Su:'dim', PH:'jours fériés', off:'fermé', closed:'fermé'};
-const ohFr = s => s === '24/7' ? '24 h/24, 7 j/7' : s.replace(/\b(Mo|Tu|We|Th|Fr|Sa|Su|PH|off|closed)\b/g, m => DFR[m]).replace(/\s*;\s*/g, ' ; ');
 
 // ---------- Lieux ----------
-function addrOf(t) {
-  const street = [t['addr:housenumber'], t['addr:street'] || t['addr:place']].filter(Boolean).join(' ');
-  return [street, t['addr:city']].filter(Boolean).join(', ');
-}
-function phoneOf(t) {
-  const p = String(t.phone || t['contact:phone'] || '').split(/[;,]/)[0].trim();
-  const href = p.replace(/[^+\d]/g, '');
-  return href.replace(/\D/g, '').length >= 6 ? {text:p, href} : null;
-}
 function webOf(t) {
   let w = String(t.website || t['contact:website'] || t.url || '').split(';')[0].trim();
-  if (!w) return '';
-  if (!/^https?:\/\//i.test(w)) w = 'https://' + w;
-  return /^https?:\/\/[^\s"'<>]+$/i.test(w) ? w : '';
+  if (w) {
+    if (!/^https?:\/\//i.test(w)) w = 'https://' + w;
+    if (/^https?:\/\/[^\s"'<>]+$/i.test(w)) {
+      let label = w;
+      try { label = new URL(w).hostname.replace(/^www\./, ''); } catch (e) {}
+      return {url:w, label};
+    }
+  }
+  let f = String(t['contact:facebook'] || t.facebook || '').split(';')[0].trim();
+  if (f) {
+    if (!/^https?:\/\//i.test(f)) f = /^[\w.\-]+$/.test(f) ? 'https://www.facebook.com/' + f : '';
+    if (f && /^https?:\/\/[^\s"'<>]+$/i.test(f)) return {url:f, label:'Page Facebook'};
+  }
+  return null;
 }
 function dietState(t, k) {
   const v = t['diet:' + k];
@@ -192,6 +183,7 @@ function dietState(t, k) {
   if ((k === 'vegetarian' && /vegetarian|vegan/.test(c)) || (k === 'vegan' && /vegan/.test(c))) return 'yes';
   return null;
 }
+const good = v => v === 'yes' || v === 'limited';
 function normalize(els, p) {
   const out = [], byName = new Map();
   for (const e of els) {
@@ -200,7 +192,7 @@ function normalize(els, p) {
     if (lat == null || lon == null || !t.name) continue;
     const key = fold(t.name);
     const same = (byName.get(key) || []).find(o => dist(o.lat, o.lon, lat, lon) < 60);
-    if (same) { if (Object.keys(t).length > Object.keys(same.t).length) same.t = t; continue; }
+    if (same) { if (Object.keys(t).length > Object.keys(same.t).length) { same.t = t; same.id = String(e.type || 'x')[0] + e.id; } continue; }
     const o = {id:String(e.type || 'x')[0] + e.id, lat, lon, d:dist(p.lat, p.lon, lat, lon), t, name:t.name};
     if (!byName.has(key)) byName.set(key, []);
     byName.get(key).push(o);
@@ -213,13 +205,12 @@ function normalize(els, p) {
     o.oh = t.opening_hours ? parseOH(t.opening_hours) : null;
     o.kind = KIND[t.amenity] || '';
     o.cuis = cuisLabel(t.cuisine);
-    o.addr = addrOf(t);
-    o.phone = phoneOf(t);
-    o.web = webOf(t);
+    o.site = webOf(t);
+    // Note famille : 1 étoile par équipement enfant confirmé (½ si « en partie »)
+    o.note = FEATS.reduce((s, f) => s + (o.f[f.k] === 'yes' ? 1 : o.f[f.k] === 'limited' ? .5 : 0), 0);
   }
   return out;
 }
-const good = v => v === 'yes' || v === 'limited';
 function famScore(o) {
   let s = 0;
   for (const f of FEATS) {
@@ -229,6 +220,7 @@ function famScore(o) {
   for (const k of prefs.diets) { const v = o.dt[k]; if (v === 'yes') s += 3; else if (v === 'limited') s += 1.5; }
   return s;
 }
+const fmtNote = n => String(n).replace('.', ',');
 function dirLink(o) {
   const w = o.d < 2000;
   return isApple
@@ -236,9 +228,47 @@ function dirLink(o) {
     : `https://www.google.com/maps/dir/?api=1&destination=${o.lat},${o.lon}&travelmode=${w ? 'walking' : 'driving'}`;
 }
 
+// ---------- Adresses (étiquettes OpenStreetMap, complétées par Nominatim) ----------
+const addrCache = new Map(), pending = new Set();
+function addrFrom(o, a) {
+  const t = o.t; a = a || {};
+  const road = t['addr:street'] || t['addr:place'] || a.road || a.pedestrian || a.square || a.footway || a.place || '';
+  const street = [t['addr:housenumber'] || a.house_number, road].filter(Boolean).join(' ');
+  const loc = [t['addr:postcode'] || a.postcode, t['addr:city'] || a.city || a.town || a.village || a.municipality].filter(Boolean).join(' ');
+  return road ? [street, loc].filter(Boolean).join(', ') : '';
+}
+const needLookup = o => !((o.t['addr:street'] || o.t['addr:place']) && (o.t['addr:city'] || o.t['addr:postcode']));
+const place = o => [o.name, addrFrom(o, addrCache.get(o.id)) || pos?.city || ''].filter(Boolean).join(', ');
+const gSearch = o => `https://www.google.com/search?q=${encodeURIComponent(place(o))}`;
+const gMaps = o => `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(place(o))}`;
+
+async function fillAddresses(list) {
+  const need = list.filter(o => needLookup(o) && !addrCache.has(o.id) && !pending.has(o.id)).slice(0, 50);
+  if (!need.length) return;
+  need.forEach(o => pending.add(o.id));
+  try {
+    const ids = need.map(o => o.id[0].toUpperCase() + o.id.slice(1)).join(',');
+    const r = await fetchT(`${NOMI}/lookup?format=jsonv2&addressdetails=1&accept-language=fr&osm_ids=${ids}`, {}, 15000);
+    if (r.ok) for (const p of await r.json()) addrCache.set(String(p.osm_type || '')[0] + p.osm_id, p.address || {});
+  } catch (e) {}
+  for (const o of need) {
+    pending.delete(o.id);
+    if (!addrCache.has(o.id)) addrCache.set(o.id, null);
+    paint(o);
+  }
+}
+function paint(o) {
+  const el = document.querySelector(`[data-addr="${o.id}"]`);
+  if (!el) return;
+  const s = addrFrom(o, addrCache.get(o.id));
+  el.textContent = s || 'Adresse non renseignée';
+  if (s) { el.href = dirLink(o); el.target = '_blank'; el.rel = 'noopener'; } else el.removeAttribute('href');
+  const se = document.querySelector(`[data-site="${o.id}"]`); if (se) se.href = gSearch(o);
+  const rv = document.querySelector(`[data-rev="${o.id}"]`); if (rv) rv.href = gMaps(o);
+}
+
 // ---------- État ----------
 let pos = null, places = [], current = [], shown = 30, searchCtl = null;
-const byId = new Map();
 
 // ---------- Position ----------
 function geoError(err) {
@@ -260,7 +290,7 @@ $('#locate').addEventListener('click', () => {
   setBusy(true, 'Localisation…');
   say('', 'Recherche de votre position…');
   navigator.geolocation.getCurrentPosition(p => {
-    pos = {lat:p.coords.latitude, lon:p.coords.longitude, acc:p.coords.accuracy || 0, label:'votre position'};
+    pos = {lat:p.coords.latitude, lon:p.coords.longitude, acc:p.coords.accuracy || 0, label:'votre position', city:''};
     reverse(pos);
     search();
   }, err => { setBusy(false); geoError(err); }, {enableHighAccuracy:true, timeout:15000, maximumAge:60000});
@@ -272,15 +302,16 @@ $('#addr').addEventListener('submit', async e => {
   if (!q) { say('err', 'Tapez une adresse, un quartier ou une ville.'); return; }
   $('#q').blur();
   const m = q.match(/^\s*(-?\d{1,2}(?:[.]\d+)?)\s*[,; ]\s*(-?\d{1,3}(?:[.]\d+)?)\s*$/);
-  if (m) { pos = {lat:+m[1], lon:+m[2], acc:0, label:q}; search(); return; }
+  if (m) { pos = {lat:+m[1], lon:+m[2], acc:0, label:q, city:''}; search(); return; }
   setBusy(true, 'Recherche…');
   say('', 'Recherche de l\'adresse…');
   try {
-    const r = await fetchT(`${NOMI}/search?format=jsonv2&limit=1&accept-language=fr&q=${encodeURIComponent(q)}`, {}, 15000);
+    const r = await fetchT(`${NOMI}/search?format=jsonv2&limit=1&addressdetails=1&accept-language=fr&q=${encodeURIComponent(q)}`, {}, 15000);
     if (!r.ok) throw new Error('HTTP ' + r.status);
     const j = await r.json();
     if (!j.length) { setBusy(false); say('err', 'Adresse introuvable. Ajoutez la ville, par exemple « place Bellecour, Lyon ».'); return; }
-    pos = {lat:+j[0].lat, lon:+j[0].lon, acc:0, label:String(j[0].display_name || q).split(',').slice(0, 3).join(',')};
+    const a = j[0].address || {};
+    pos = {lat:+j[0].lat, lon:+j[0].lon, acc:0, label:String(j[0].display_name || q).split(',').slice(0, 3).join(','), city:a.city || a.town || a.village || a.municipality || ''};
     search();
   } catch (err) {
     setBusy(false);
@@ -294,8 +325,9 @@ async function reverse(p) {
     if (!r.ok) return;
     const a = (await r.json()).address || {};
     const street = [a.house_number, a.road || a.pedestrian || a.square].filter(Boolean).join(' ');
-    const lbl = [street, a.city || a.town || a.village || a.municipality].filter(Boolean).join(', ');
-    if (lbl && pos === p) { p.label = 'près de ' + lbl; renderCount(lastExtra); }
+    const city = a.city || a.town || a.village || a.municipality || '';
+    const lbl = [street, city].filter(Boolean).join(', ');
+    if (pos === p) { p.city = city; if (lbl) { p.label = 'près de ' + lbl; renderCount(); } }
   } catch (e) {}
 }
 
@@ -321,58 +353,50 @@ async function search() {
   }
   if (ctl !== searchCtl) return;
   setBusy(false);
-  if (!data) { say('err', 'Le service de cartes ne répond pas (surchargé ou pas de réseau). Réessayez dans une minute.'); return; }
+  if (!data) { say('err', 'Le service de restaurants ne répond pas (surchargé ou pas de réseau). Réessayez dans une minute.'); return; }
   places = normalize(data.elements || [], p);
   shown = 30;
   if (p.acc > 1000) say('err', `Position approximative (à ${fmtDist(p.acc)} près). Pour plus de précision : Réglages › Confidentialité et sécurité › Service de localisation › Sites web Safari › activer « Position exacte ».`);
   else say('', '');
   $('#intro').hidden = true;
   if (window.innerWidth < 700) $('#crit').open = false;
-  render(true);
+  render();
 }
 
 // ---------- Affichage ----------
-function renderCount(extra) {
+let lastExtra = '';
+function renderCount() {
   if (!pos) return;
   const n = current.length;
-  let h = `<strong>${n}</strong> lieu${n > 1 ? 'x' : ''} à moins de ${fmtDist(prefs.radius)}, ${esc(pos.label || '')}`;
-  if (extra) h += extra;
-  $('#count').innerHTML = h;
+  $('#count').innerHTML = `<strong>${n}</strong> lieu${n > 1 ? 'x' : ''} à moins de ${fmtDist(prefs.radius)}, ${esc(pos.label || '')}${lastExtra}`;
 }
-let lastExtra = '';
-function card(o, i) {
-  const feats = FEATS.map(f => {
-    const v = o.f[f.k], imp = prefs.feats.includes(f.k);
-    if (v === 'yes') return `<li class="b yes">✓ ${f.label}</li>`;
-    if (v === 'limited') return `<li class="b yes">✓ ${f.label} (en partie)</li>`;
-    if (imp) return `<li class="b unk">${f.label} : non renseigné</li>`;
-    return '';
-  }).join('');
-  const diets = DIETS.map(d => {
-    const v = o.dt[d.k];
-    if (v === 'yes') return `<li class="b yes">✓ ${d.label}</li>`;
-    if (v === 'limited') return `<li class="b yes">✓ ${d.label} (quelques plats)</li>`;
-    if (prefs.diets.includes(d.k)) return `<li class="b unk">${d.label} : non renseigné</li>`;
-    return '';
-  }).join('');
-  const n = FEATS.filter(f => good(o.f[f.k])).length;
-  const segs = FEATS.map((f, k) => `<i class="seg${k < n ? ' on' : ''}"></i>`).join('');
-  let open;
-  if (o.oh) { const oi = openInfo(o.oh, new Date()); open = `<li class="b ${oi.open ? 'yes' : 'shut'}">${oi.text}</li>`; }
-  else open = `<li class="b unk">${o.t.opening_hours ? 'Horaires à vérifier' : 'Horaires non renseignés'}</li>`;
-  const where = `<strong>${fmtDist(o.d)}</strong>${o.d < 2500 ? ` · ≈ ${walk(o.d)} min à pied` : ''}${o.addr ? ' · ' + esc(o.addr) : ''}`;
+function card(o) {
+  const n = o.note;
+  const why = FEATS.filter(f => good(o.f[f.k])).map(f => f.label + (o.f[f.k] === 'limited' ? ' (en partie)' : ''))
+    .concat(DIETS.filter(d => good(o.dt[d.k])).map(d => d.label + (o.dt[d.k] === 'limited' ? ' (quelques plats)' : '')));
+  const addr = addrFrom(o, addrCache.get(o.id));
+  const waiting = !addr && needLookup(o) && !addrCache.has(o.id);
+  const rate = n > 0
+    ? `<span class="stars" style="--p:${n * 20}%" aria-hidden="true"></span><strong>${fmtNote(n)}/5</strong><span class="lbl">note famille</span>`
+    : `<span class="stars" style="--p:0%" aria-hidden="true"></span><span class="lbl">Pas de note : équipements enfants non renseignés</span>`;
+  const addrA = addr
+    ? `<a data-addr="${o.id}" href="${esc(dirLink(o))}" target="_blank" rel="noopener">${esc(addr)}</a>`
+    : `<a data-addr="${o.id}">${waiting ? 'Recherche de l\'adresse…' : 'Adresse non renseignée'}</a>`;
+  const site = o.site
+    ? `<a href="${esc(o.site.url)}" target="_blank" rel="noopener">${esc(o.site.label)}</a>`
+    : `<a class="soft" data-site="${o.id}" href="${esc(gSearch(o))}" target="_blank" rel="noopener">Non renseigné · chercher sur Google</a>`;
   return `<li class="card" id="r-${o.id}">
-<div class="ch"><button class="num" type="button" data-focus="${o.id}" aria-label="Voir sur la carte">${i + 1}</button>
-<div><h2>${esc(o.name)}</h2><p class="kind">${esc([o.kind, o.cuis].filter(Boolean).join(' · '))}</p></div></div>
-<p class="where">${where}</p>
-<div class="fam">${segs}<span>${n} atout${n > 1 ? 's' : ''} famille confirmé${n > 1 ? 's' : ''} sur ${FEATS.length}</span></div>
-<ul class="badges">${open}${feats}${diets}</ul>
-${o.t.opening_hours ? `<details class="hrs"><summary>Horaires</summary><p>${esc(ohFr(String(o.t.opening_hours)))}</p></details>` : ''}
-<div class="acts"><a class="btn pri" href="${esc(dirLink(o))}" target="_blank" rel="noopener">Itinéraire</a>${o.phone ? `<a class="btn" href="tel:${esc(o.phone.href)}">Appeler</a>` : ''}${o.web ? `<a class="btn" href="${esc(o.web)}" target="_blank" rel="noopener">Site</a>` : ''}<button class="btn" type="button" data-share="${o.id}">Partager</button></div>
+<div class="top"><h2>${esc(o.name)}</h2><span class="dist">${fmtDist(o.d)}</span></div>
+${o.kind || o.cuis ? `<p class="kind">${esc([o.kind, o.cuis].filter(Boolean).join(' · '))}</p>` : ''}
+<div class="rate">${rate}</div>
+${why.length ? `<p class="why">${why.map(esc).join(' · ')}</p>` : ''}
+<p class="line"><span class="k">Adresse</span>${addrA}</p>
+<p class="line"><span class="k">Site</span>${site}</p>
+<p class="line"><span class="k">Avis</span><a data-rev="${o.id}" href="${esc(gMaps(o))}" target="_blank" rel="noopener">Voir les avis Google</a></p>
 </li>`;
 }
 
-function render(refit) {
+function render() {
   if (!pos) return;
   const now = new Date();
   const cq = fold((prefs.cuisine || '').trim());
@@ -384,20 +408,18 @@ function render(refit) {
     const imp = prefs.feats.map(k => o.f[k]).concat(prefs.diets.map(k => o.dt[k]));
     if (imp.includes('no')) { hiddenNo++; return false; }
     if (prefs.onlyConf && !imp.every(good)) return false;
-    if (prefs.hideClosed && o.oh && !openInfo(o.oh, now).open) { hiddenClosed++; return false; }
+    if (prefs.hideClosed && o.oh && !isOpen(o.oh, now)) { hiddenClosed++; return false; }
     return true;
   });
   for (const o of list) o.score = famScore(o);
-  list.sort(prefs.sort === 'near' ? (a, b) => a.d - b.d : (a, b) => b.score - a.score || a.d - b.d);
+  list.sort(prefs.sort === 'near' ? (a, b) => a.d - b.d : (a, b) => b.note - a.note || b.score - a.score || a.d - b.d);
   current = list;
-  byId.clear();
-  for (const o of list) byId.set(o.id, o);
 
-  let extra = '';
-  if (hiddenNo) extra += `<br><span class="mut">${hiddenNo} autre${hiddenNo > 1 ? 's' : ''} masqué${hiddenNo > 1 ? 's' : ''} : ils indiquent ne pas avoir un de vos critères.</span>`;
-  if (hiddenClosed) extra += `<br><span class="mut">${hiddenClosed} fermé${hiddenClosed > 1 ? 's' : ''} en ce moment, masqué${hiddenClosed > 1 ? 's' : ''}.</span>`;
-  lastExtra = extra;
-  renderCount(extra);
+  lastExtra = '';
+  if (hiddenNo) lastExtra += `<br><span class="mut">${hiddenNo} autre${hiddenNo > 1 ? 's' : ''} masqué${hiddenNo > 1 ? 's' : ''} : ils indiquent ne pas avoir un de vos critères.</span>`;
+  if (hiddenClosed) lastExtra += `<br><span class="mut">${hiddenClosed} fermé${hiddenClosed > 1 ? 's' : ''} en ce moment, masqué${hiddenClosed > 1 ? 's' : ''}.</span>`;
+  renderCount();
+  $('#legend').hidden = !list.length;
 
   if (!places.length) {
     $('#list').innerHTML = `<li class="empty">Aucun restaurant référencé à moins de ${fmtDist(prefs.radius)}. Agrandissez la distance dans « Nos critères ».</li>`;
@@ -407,76 +429,12 @@ function render(refit) {
     $('#list').innerHTML = list.slice(0, shown).map(card).join('');
   }
   $('#more').hidden = list.length <= shown;
-  drawMap(list.slice(0, shown), refit);
+  fillAddresses(list.slice(0, shown));
 }
-
-// ---------- Carte ----------
-let map = null, layer = null, meLayer = null;
-const markers = new Map();
-function drawMap(list, refit) {
-  if (!window.L) return;
-  $('#mapWrap').hidden = false;
-  if (!map) {
-    map = L.map('map', {zoomControl:true});
-    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {maxZoom:19, attribution:'© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'}).addTo(map);
-    meLayer = L.layerGroup().addTo(map);
-    layer = L.layerGroup().addTo(map);
-  }
-  map.invalidateSize();
-  meLayer.clearLayers(); layer.clearLayers(); markers.clear();
-  if (pos.acc > 30 && pos.acc < 5000) L.circle([pos.lat, pos.lon], {radius:pos.acc, weight:1, color:'#1a73e8', fillOpacity:.08}).addTo(meLayer);
-  L.circleMarker([pos.lat, pos.lon], {radius:9, weight:3, color:'#fff', fillColor:'#1a73e8', fillOpacity:1}).bindTooltip('Vous').addTo(meLayer);
-  list.forEach((o, i) => {
-    const m = L.marker([o.lat, o.lon], {
-      icon:L.divIcon({className:'pin' + (o.score > 0 ? ' good' : ''), html:String(i + 1), iconSize:[30, 30], iconAnchor:[15, 15]}),
-      title:o.name, keyboard:false
-    }).addTo(layer);
-    m.on('click', () => focusCard(o.id));
-    markers.set(o.id, m);
-  });
-  if (refit !== false) {
-    const pts = [[pos.lat, pos.lon]].concat(list.slice(0, 8).map(o => [o.lat, o.lon]));
-    if (pts.length > 1) map.fitBounds(pts, {padding:[32, 32], maxZoom:17});
-    else map.setView([pos.lat, pos.lon], 15);
-  }
-}
-const smooth = () => matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth';
-function focusCard(id) {
-  const el = document.getElementById('r-' + id);
-  if (!el) return;
-  document.querySelectorAll('.card.hl').forEach(c => c.classList.remove('hl'));
-  el.classList.add('hl');
-  el.scrollIntoView({behavior:smooth(), block:'center'});
-}
-
-// ---------- Actions sur les cartes ----------
-$('#list').addEventListener('click', async e => {
-  const f = e.target.closest('[data-focus]');
-  if (f && map) {
-    const o = byId.get(f.dataset.focus);
-    if (!o) return;
-    map.setView([o.lat, o.lon], 17);
-    $('#map').scrollIntoView({behavior:smooth(), block:'center'});
-    return;
-  }
-  const s = e.target.closest('[data-share]');
-  if (s) {
-    const o = byId.get(s.dataset.share);
-    if (!o) return;
-    const link = dirLink(o);
-    const text = `On se retrouve ici : ${o.name}${o.addr ? ', ' + o.addr : ''}`;
-    if (navigator.share) {
-      try { await navigator.share({title:o.name, text, url:link}); } catch (err) { /* partage annulé */ }
-    } else {
-      try { await navigator.clipboard.writeText(text + '\n' + link); toast('Copié : collez-le dans un message.'); }
-      catch (err) { toast('Le partage n\'est pas disponible sur cet appareil.'); }
-    }
-  }
-});
-$('#more').addEventListener('click', () => { shown += 30; render(false); });
+$('#more').addEventListener('click', () => { shown += 30; render(); });
 
 // ---------- Critères ----------
-$('#crit').addEventListener('change', e => {
+$('#crit').addEventListener('change', () => {
   const oldR = prefs.radius;
   const vals = n => [...document.querySelectorAll(`input[name=${n}]:checked`)].map(i => i.value);
   prefs.feats = vals('feat'); prefs.diets = vals('diet'); prefs.types = vals('type');
@@ -484,11 +442,10 @@ $('#crit').addEventListener('change', e => {
   prefs.hideClosed = $('#hideClosed').checked; prefs.onlyConf = $('#onlyConf').checked;
   prefs.cuisine = $('#cuisine').value;
   savePrefs(); summary();
-  if (pos && prefs.radius !== oldR) search(); else render(true);
+  if (pos && prefs.radius !== oldR) search(); else render();
 });
-$('#cuisine').addEventListener('input', () => { prefs.cuisine = $('#cuisine').value; savePrefs(); render(true); });
+$('#cuisine').addEventListener('input', () => { prefs.cuisine = $('#cuisine').value; savePrefs(); render(); });
 
 summary();
 if (isApple && /Mobile/.test(navigator.userAgent) && !navigator.standalone) $('#install').hidden = false;
-
 })();

@@ -5,10 +5,13 @@ Application web pour iPhone (et tout téléphone) qui trouve, autour de votre po
 ## Fonctionnement
 
 - **Partager ma position** : utilise le GPS du téléphone (Safari demande l'autorisation la première fois). On peut aussi taper une adresse.
+- **Résultats en liste**, sans carte. Pour chaque restaurant :
+  - une **note famille sur 5** : une étoile par équipement enfant confirmé (chaise haute, coin jeux, table à langer, accès poussette, terrasse), une demi-étoile s'il l'est en partie ;
+  - l'**adresse** (touchez-la pour l'itinéraire dans Plans) ;
+  - le **site** du restaurant (ou sa page Facebook ; sinon un lien de recherche Google) ;
+  - un lien **« Voir les avis Google »** pour les avis des clients.
 - **Restaurants** : données OpenStreetMap via l'API Overpass (gratuite, sans clé).
-- **Adresses** : service Nominatim d'OpenStreetMap.
-- **Carte** : Leaflet (inclus dans `lib/`) avec les fonds de carte OpenStreetMap.
-- **Itinéraire** ouvre Plans (Apple) sur iPhone, **Partager** ouvre la feuille de partage de l'iPhone (Messages, WhatsApp…).
+- **Adresses** : étiquettes OpenStreetMap, complétées par le service Nominatim (une seule requête pour toute la liste).
 - Les critères choisis sont gardés sur le téléphone. La position n'est pas enregistrée.
 
 ## Mise en ligne (GitHub Pages)
