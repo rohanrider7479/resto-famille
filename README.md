@@ -1,0 +1,27 @@
+# Resto en famille
+
+Application web pour iPhone (et tout téléphone) qui trouve, autour de votre position, les restaurants adaptés aux enfants : chaise haute, coin jeux, table à langer, accès poussette, terrasse, régimes alimentaires, horaires d'ouverture.
+
+## Fonctionnement
+
+- **Partager ma position** : utilise le GPS du téléphone (Safari demande l'autorisation la première fois). On peut aussi taper une adresse.
+- **Restaurants** : données OpenStreetMap via l'API Overpass (gratuite, sans clé).
+- **Adresses** : service Nominatim d'OpenStreetMap.
+- **Carte** : Leaflet (inclus dans `lib/`) avec les fonds de carte OpenStreetMap.
+- **Itinéraire** ouvre Plans (Apple) sur iPhone, **Partager** ouvre la feuille de partage de l'iPhone (Messages, WhatsApp…).
+- Les critères choisis sont gardés sur le téléphone. La position n'est pas enregistrée.
+
+## Mise en ligne (GitHub Pages)
+
+La géolocalisation exige une adresse en `https`. GitHub Pages en fournit une gratuitement :
+
+1. Mettre ces fichiers dans un dépôt GitHub public.
+2. Settings › Pages › Source : « Deploy from a branch », branche `main`, dossier `/ (root)`.
+3. Ouvrir `https://<votre-compte>.github.io/<nom-du-depot>/` dans Safari sur l'iPhone.
+4. Bouton Partager de Safari › « Sur l'écran d'accueil » pour l'avoir comme une app.
+
+## Limites
+
+Les informations « famille » sont ajoutées par des bénévoles d'OpenStreetMap : elles sont souvent incomplètes. L'app affiche « non renseigné » quand l'information manque, et masque seulement les lieux qui indiquent explicitement ne pas avoir un critère choisi. Pour une allergie, appelez toujours le restaurant.
+
+Données © contributeurs OpenStreetMap, licence ODbL.

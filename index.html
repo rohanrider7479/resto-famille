@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Resto en famille</title>
+<meta name="description" content="Trouver autour de soi un restaurant adapté aux enfants : chaise haute, coin jeux, table à langer, accès poussette. Données OpenStreetMap.">
+<meta name="theme-color" content="#c8321e">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Resto famille">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="icon" type="image/png" href="icons/icon-192.png">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="stylesheet" href="lib/leaflet.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+ <div class="wrap">
+  <h1>Resto en famille</h1>
+  <p class="sub">Des restaurants adaptés aux enfants, autour de vous.</p>
+  <button id="locate" class="big" type="button">
+   <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 3 3 10.6l7.6 2.8L13.4 21z" fill="currentColor"/></svg>
+   <span id="locTxt">Partager ma position</span>
+  </button>
+  <form id="addr" class="addr" role="search">
+   <label for="q" class="sr">Ou une adresse</label>
+   <input id="q" type="search" placeholder="Ou une adresse…" enterkeyhint="search" autocomplete="off">
+   <button id="go" type="submit">Chercher</button>
+  </form>
+  <div id="msg" class="msg" role="status" aria-live="polite"></div>
+ </div>
+</header>
+
+<div class="wrap">
+ <details id="crit">
+  <summary><b>Nos critères</b><span id="critSum"></span></summary>
+  <div class="crit">
+   <fieldset><legend>Important pour nous</legend><div class="chips" id="fFeats"></div></fieldset>
+   <fieldset><legend>Régime alimentaire</legend><div class="chips" id="fDiets"></div>
+    <p class="hint">Pour une allergie, appelez toujours le restaurant avant d'y aller.</p></fieldset>
+   <fieldset><legend>Type de lieu</legend><div class="chips" id="fTypes"></div></fieldset>
+   <div class="two">
+    <label>Distance max.
+     <select id="radius">
+      <option value="500">500 m</option>
+      <option value="1000">1 km</option>
+      <option value="2000">2 km</option>
+      <option value="5000">5 km</option>
+      <option value="10000">10 km</option>
+     </select>
+    </label>
+    <label>Trier par
+     <select id="sort">
+      <option value="fam">Les plus adaptés</option>
+      <option value="near">Les plus proches</option>
+     </select>
+    </label>
+   </div>
+   <label>Cuisine
+    <input id="cuisine" type="text" placeholder="ex. pizza, crêpes, japonaise" autocomplete="off">
+   </label>
+   <label class="sw"><input type="checkbox" id="hideClosed"> Masquer les lieux fermés maintenant</label>
+   <label class="sw"><input type="checkbox" id="onlyConf"> Seulement les lieux qui confirment tous mes critères</label>
+  </div>
+ </details>
+</div>
+
+<section id="intro" class="wrap intro">
+ <svg class="illu" viewBox="0 0 320 210" aria-hidden="true">
+  <ellipse cx="160" cy="196" rx="112" ry="10" fill="#00000018"/>
+  <circle cx="160" cy="102" r="86" fill="#e3a064"/>
+  <circle cx="160" cy="102" r="86" fill="none" stroke="#c07b40" stroke-width="5"/>
+  <path d="M95 60a86 86 0 0 1 60-42" stroke="#f3c08c" stroke-width="5" fill="none" stroke-linecap="round"/>
+  <g><circle cx="160" cy="40" r="20" fill="#fff"/><circle cx="160" cy="40" r="13" fill="#f4ebe6"/><circle cx="155" cy="38" r="5" fill="#e4572e"/><circle cx="165" cy="43" r="4" fill="#5aa65c"/></g>
+  <g><circle cx="160" cy="164" r="20" fill="#fff"/><circle cx="160" cy="164" r="13" fill="#f4ebe6"/><circle cx="156" cy="166" r="5" fill="#f2c14e"/><circle cx="165" cy="161" r="4" fill="#e4572e"/></g>
+  <g><circle cx="98" cy="102" r="15" fill="#fff"/><circle cx="98" cy="102" r="10" fill="#f4ebe6"/><circle cx="98" cy="102" r="4" fill="#f2c14e"/></g>
+  <g><circle cx="222" cy="102" r="15" fill="#fff"/><circle cx="222" cy="102" r="10" fill="#f4ebe6"/><circle cx="222" cy="102" r="4" fill="#5aa65c"/></g>
+  <g fill="#9aa3ad"><rect x="132" y="28" width="3" height="24" rx="1.5"/><rect x="185" y="28" width="3" height="24" rx="1.5"/><rect x="132" y="152" width="3" height="24" rx="1.5"/><rect x="185" y="152" width="3" height="24" rx="1.5"/></g>
+  <circle cx="160" cy="102" r="26" fill="#f2c14e" stroke="#d9822b" stroke-width="4"/>
+  <g fill="#c8321e"><circle cx="152" cy="94" r="4"/><circle cx="168" cy="98" r="4"/><circle cx="157" cy="111" r="4"/><circle cx="170" cy="111" r="3"/></g>
+  <path d="M160 102 160 76M160 102 183 114M160 102 137 114" stroke="#d9822b" stroke-width="2"/>
+ </svg>
+ <p>Touchez <strong>Partager ma position</strong>. L'app cherche autour de vous les restaurants qui indiquent une chaise haute, un coin jeux, une table à langer ou un accès poussette, et vous guide jusqu'à eux.</p>
+ <p id="install" class="hint" hidden>Pour l'avoir comme une app sur l'iPhone : dans Safari, touchez le bouton <strong>Partager</strong> (carré avec une flèche), puis <strong>Sur l'écran d'accueil</strong>.</p>
+</section>
+
+<div id="mapWrap" hidden><div id="map"></div></div>
+
+<main class="wrap">
+ <p id="count"></p>
+ <ol id="list"></ol>
+ <button id="more" class="btn wide" type="button" hidden>Voir plus de lieux</button>
+</main>
+
+<footer class="wrap">
+ <p>Données © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">contributeurs OpenStreetMap</a> (licence ODbL). Les informations (chaises hautes, horaires…) sont ajoutées par des bénévoles : elles peuvent manquer ou être anciennes. Appelez avant de vous déplacer.</p>
+ <p>Votre position est envoyée uniquement aux serveurs OpenStreetMap pour la recherche. Cette app ne l'enregistre pas.</p>
+</footer>
+
+<div id="toast" role="status" aria-live="polite"></div>
+
+<script src="lib/leaflet.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
