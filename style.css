@@ -150,3 +150,15 @@ footer{color:var(--mut);font-size:14px;padding-top:28px;padding-bottom:max(28px,
 .how ol{margin:.5em 0 0;padding-left:1.3em;font-size:15px}
 .how li{margin:.35em 0;overflow-wrap:anywhere}
 @media (prefers-color-scheme:dark){.gattr{color:#fff}}
+
+/* Filtres créés d'après les avis publics, et extraits d'avis */
+#rf{margin:4px 0 12px}
+.rfh{margin:0 0 8px;font-size:15px;line-height:1.4}
+.rfh .mut{color:var(--mut)}
+.chip i.n{font-style:normal;font-weight:700;font-size:13px;margin-left:7px;padding:1px 7px;border-radius:999px;background:var(--card);color:var(--ink)}
+.chip input:checked+span i.n{background:#ffffff33;color:#fff}
+.rq{margin:0;padding:10px 12px;border-left:4px solid var(--basil);background:var(--basil-bg);border-radius:4px 14px 14px 4px}
+.rq p{margin:0;font-size:15px;line-height:1.45;overflow-wrap:anywhere}
+.rq b{font-weight:700}
+.rq .by{margin-top:6px;font-size:13px;color:var(--mut)}
+.rq .by a{color:var(--link);font-weight:600;text-decoration:none}

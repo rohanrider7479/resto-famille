@@ -5,7 +5,7 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt
 const fold = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 
 // Version : la changer aussi dans version.json et dans index.html (?v=) à chaque mise à jour
-const APP_VERSION = '8';
+const APP_VERSION = '9';
 
 // ---------- Sources ----------
 // Google Maps (Places API New) avec la clé gardée sur ce téléphone ; sinon OpenStreetMap (gratuit, sans clé)
@@ -27,7 +27,6 @@ const yn = v => {
   if (v === 'limited') return 'limited';
   return 'yes';
 };
-const tri = v => v === true ? 'yes' : v === false ? 'no' : null;
 const FEATS_OSM = [
   {k:'highchair', label:'Chaise haute', test:t => yn(t.highchair)},
   {k:'kids_area', label:'Coin jeux', test:t => {
@@ -37,13 +36,6 @@ const FEATS_OSM = [
   {k:'wheelchair', label:'Accès poussette', test:t => yn(t.wheelchair)},
   {k:'outdoor_seating', label:'Terrasse', test:t => yn(t.outdoor_seating)}
 ];
-const FEATS_G = [
-  {k:'kids', label:'Adapté aux enfants', test:x => tri(x.goodForChildren)},
-  {k:'kids_menu', label:'Menu enfant', test:x => tri(x.menuForChildren)},
-  {k:'restroom', label:'Toilettes', test:x => tri(x.restroom)},
-  {k:'wheelchair', label:'Accès poussette', test:x => tri(x.accessibilityOptions?.wheelchairAccessibleEntrance)},
-  {k:'outdoor_seating', label:'Terrasse', test:x => tri(x.outdoorSeating)}
-];
 const DIETS = [
   {k:'vegetarian', label:'Végétarien'},
   {k:'vegan', label:'Végan'},
@@ -52,9 +44,9 @@ const DIETS = [
   {k:'halal', label:'Halal'},
   {k:'kosher', label:'Casher'}
 ];
-const DIETS_G = DIETS.filter(d => d.k === 'vegetarian'); // Google n'indique que l'option végétarienne
-const featsOf = src => src === 'google' ? FEATS_G : FEATS_OSM;
-const dietsOf = src => src === 'google' ? DIETS_G : DIETS;
+// Avec Google Maps, les critères famille sont lus dans les avis publics (RTOPICS) ; sans clé, dans les fiches OpenStreetMap.
+const featsOf = src => src === 'google' ? [] : FEATS_OSM;
+const dietsOf = src => src === 'google' ? [] : DIETS;
 const TYPES = [
   {k:'restaurant', label:'Restaurant'},
   {k:'fast_food', label:'Restauration rapide'},
@@ -68,26 +60,148 @@ const KIND = {restaurant:'Restaurant', fast_food:'Restauration rapide', cafe:'Ca
 const CUIS = {pizza:'pizza', italian:'italienne', french:'française', regional:'régionale', burger:'burgers', crepe:'crêperie', pancake:'crêpes', kebab:'kebab', japanese:'japonaise', sushi:'sushis', chinese:'chinoise', indian:'indienne', thai:'thaïe', vietnamese:'vietnamienne', asian:'asiatique', korean:'coréenne', lebanese:'libanaise', moroccan:'marocaine', turkish:'turque', greek:'grecque', spanish:'espagnole', portuguese:'portugaise', mexican:'mexicaine', tex_mex:'tex-mex', american:'américaine', african:'africaine', sandwich:'sandwichs', salad:'salades', chicken:'poulet', steak_house:'grillades', grill:'grillades', seafood:'fruits de mer', fish:'poisson', fish_and_chips:'fish and chips', vegetarian:'végétarienne', vegan:'végane', ice_cream:'glaces', coffee_shop:'café', tea:'thé', cake:'gâteaux', bagel:'bagels', brunch:'brunch', breakfast:'petit-déjeuner', savoyard:'savoyarde', alsatian:'alsacienne', lyonnaise:'lyonnaise', brasserie:'brasserie', international:'internationale', mediterranean:'méditerranéenne', oriental:'orientale', couscous:'couscous', noodle:'nouilles', ramen:'ramen', tapas:'tapas', bubble_tea:'bubble tea', donut:'beignets', friture:'friture', bistro:'bistrot', wok:'wok', poke:'poké'};
 const cuisLabel = c => c ? String(c).split(';').slice(0, 3).map(x => { x = x.trim().toLowerCase(); return CUIS[x] || x.replace(/_/g, ' '); }).join(', ') : '';
 
+// ---------- Avis publics Google : les filtres famille sont créés d'après ce que disent les avis ----------
+// Google transmet 5 avis au plus par lieu (les plus pertinents selon Google). Un sujet est confirmé quand au moins
+// un avis en parle sans négation (« pas de », « aucun », « dommage »…) et qu'aucun avis ne dit le contraire.
+const RTOPICS = [
+  {k:'kids', label:'Enfants', re:/\ben famille\b|\b(?:avec|accompagnee?s? (?:de|par))\s+(?:(?:nos|mes|ses|leurs|vos|notre|mon|ma|son|sa|leur)\s+(?:(?:deux|trois|quatre|cinq|[2-6]|jeunes|petits?|petites?|tout[- ]petits?|grands?)\s+)?(?:enfants?|bebes?|bambins?|fils|filles?|fillettes?|garcons?|petits?[- ]enfants|petit[- ]fils|petites?[- ]filles?|loulous|ados?|adolescents?|kids|petits|petites)|(?:les|des|un|une|deux|trois|quatre|cinq|[2-6])\s+(?:(?:deux|trois|quatre|cinq|[2-6]|jeunes|petits?|petites?|tout[- ]petits?)\s+)?(?:enfants?|bebes?|bambins?|petits?[- ]enfants|loulous|kids))\b|\bpour (?:les |des |nos |vos |)(?:enfants|familles|bebes|tout[- ]petits)\b|\b(?:adaptee?s?|ideale?s?|parfaite?s?|pratiques?|recommandee?s?|top|super|genial) (?:pour|avec|aux) (?:les |des |)(?:enfants|familles|petits|bebes|tout[- ]petits)\b|\baccueil(?:lante?s?)? (?:des|avec les|pour les|aux) (?:enfants|familles|petits|bebes)\b|\b(?:enfants?|bebes?|petits|kids|loulous|familles?) (?:(?:etaient|etait|ont|a|ete|sont|est|se|bien|vraiment|beaucoup|tres|super|trop|toujours|les|des|tous|toutes|si|plus|que)\s+){0,4}(?:bienvenue?s?|acceptee?s?|accueillie?s?|choyee?s?|gatee?s?|ravie?s?|contente?s?|heureux|heureuses|regalee?s?|adore|aime|appreciee?s?|amusee?s?|occupee?s?)\b|\b(?:kid|kids|child|children|family|baby)[- ]friendly\b|\bwith (?:our|my|the|two|three|[2-6]) (?:kids|children|toddlers?|baby|babies|sons?|daughters?|family|little ones)\b|\b(?:kids|children) (?:loved|enjoyed|were|had)\b|\b(?:great|perfect|ideal|good|nice|lovely|fine)(?: [a-z]+){0,2} for (?:kids|children|families|family|little ones|toddlers)\b/},
+  {k:'highchair', label:'Chaise haute', re:/\bchaises? hautes?\b|\brehausseurs?\b|\bchaises? (?:bebes?|pour (?:les )?(?:bebes?|enfants|petits))\b|\bhigh ?chairs?\b|\bbooster (?:seats?|chairs?)\b/},
+  {k:'menu', label:'Menu enfant', re:/\bmenus? (?:enfants?|kids?|bambins?|juniors?|bebes?|des (?:petits|enfants)|pour (?:les )?(?:petits|enfants)|p'?tits? loups?)\b|\bformules? (?:enfants?|kids?|juniors?|petits?)\b|\b(?:plats?|portions?|assiettes?) (?:pour (?:les )?)?enfants?\b|\bkids'? ?menus?\b|\bchildren'?s (?:menus?|meals?|portions?)\b|\bkids'? meals?\b/},
+  {k:'play', label:'Jeux pour enfants', re:/\baires? de jeux?\b|\bcoins? (?:de |des |)(?:jeux?|enfants?|bebes?)\b|\bespaces? (?:de |des |pour (?:les )?|)(?:jeux?|enfants?)\b|\bjeux (?:pour|des|d') ?(?:les )?(?:enfants|petits|tout[- ]petits)\b|\bsalles? de jeux?\b|\btoboggans?\b|\btrampolines?\b|\bstructures? (?:gonflables?|de jeux?)\b|\bjeux gonflables?\b|\bplay ?(?:area|ground|room|zone)s?\b|\bcoloriages?\b|\bcrayons? de couleurs?\b|\bjouets?\b|\bbalancoires?\b|\bpiscine a balles\b|\bkids'? (?:corner|area|club|zone)\b/},
+  {k:'changing', label:'Table à langer', re:/\b(?:tables?|plans?|matelas|espaces?) (?:a|pour) langer\b|\blanger (?:bebe|les bebes|le bebe|un bebe|notre bebe|mon bebe)\b|\bpour langer\b|\bchange[- ]bebes?\b|\bespaces? (?:de )?change\b|\bchanging (?:tables?|stations?|facilities|rooms?|mats?)\b|\bbaby[- ]changing\b/},
+  {k:'stroller', label:'Poussette', re:/\bpoussettes?\b|\blandaus?\b|\bstrollers?\b|\bprams?\b|\bpushchairs?\b|\bbugg(?:y|ies)\b/},
+  {k:'terrace', label:'Terrasse', re:/\bterrasses?\b|\ben (?:plein air|exterieur)\b|\bpatio\b|\boutdoor (?:seating|terrace|area|tables?)\b|\bterraces?\b/},
+  {k:'veggie', label:'Végétarien', re:/\bvegetarien(?:ne)?s?\b|\bvegetalien(?:ne)?s?\b|\bveganes?\b|\bvegans?\b|\bveggies?\b|\bvegetarians?\b|\bplant[- ]based\b/},
+  {k:'gluten', label:'Sans gluten', re:/\bsans gluten\b|\bgluten[- ]free\b|\bc(?:oe|e)liaques?\b|\b(?:coe|ce)liacs?\b|\bintoleran(?:ts?|tes?|ce) au gluten\b/},
+  {k:'parking', label:'Parking', re:/\bparkings?\b|\bse garer\b|\bstationnement\b|\bstationner\b|\bplaces? de parc\b|\bcar park\b/}
+];
+for (const t of RTOPICS) t.all = new RegExp(t.re.source, 'g');
+const RTK = RTOPICS.map(t => t.k);
+// Mots qui disent « non » (ou un regret) dans le même morceau de phrase que le sujet
+const RNEG = /\b(?:pas|aucune?s?|jamais|ni|rien|sans|non|manqu(?:e|ait|aient|ent|er|ant|ante)|absen(?:ce|te?s?)|impossible|difficile(?:ment)?|compliquee?s?|galere|dommage|helas|malheureusement|regrettable|regrett(?:e|ons|ent)|deconseill(?:e|ee|es|er|ons)|evit(?:er|ez|e)|fuyez|interdite?s?|refus(?:e|ee|es|ees|ent|ait)?|peu|insuffisante?s?|inexistante?s?|nulle?|mauvaise?|desagreables?|horribles?|catastrophiques?|decevante?s?|decue?s?|deception|dangereu(?:x|se)|inadaptee?s?|faudrait|serait|aurait|auraient|pourrait|devrait|devraient|not|no|never|without|unfortunately|lack(?:ing)?|poor|bad|avoid|none|nothing|would|should|(?:did|does|was|were|is|are|ca|could|wo)n'?t)\b|\bn'|\bne\b|\btrop (?:chere?s?|bruyante?s?|petite?s?|longue?|lente?|etroite?|exigue?|salee?)\b/;
+// Tournures positives qui contiennent un de ces mots : retirées avant de chercher une négation
+const RPOS = /\b(?:pas|aucune?|sans|jamais|zero|no|not an?|never an?|non)\s+(?:de |d'|un |une |le moindre |la moindre |)(?:soucis?|problemes?|difficultes?|hesitations?|hesiter|regrets?|reproches?|chichis?|fausses? notes?|attente|attendre|issues?|problems?|complaints?|mauvaise surprise)\b|\bn'hesite[rz]? (?:surtout |vraiment |)pas\b|\bne pas hesiter\b|\b(?:(?:n'|ne )[a-z]+ )?(?:vraiment )?pas (?:trop |si |tres |)(?:chere?s?|mal)\b|\b(?:ne |n')?(?:l'|le |les )?(?:regrette|regrettons|regrettez|regretterez|regretterons|regrettent|regretterai) (?:pas|jamais|point|rien)\b|\b(?:(?:n'|ne )[a-z]+ )?(?:jamais|pas) (?:ete )?decue?s?\b|\bne (?:decoit|decevra|decevront) (?:pas|jamais)\b|\bun (?:petit |tout petit )?peu\b|\b(?:ne |n')?(?:manquez|manquer) pas\b|\ba ne pas manquer\b|\bil ne manqu(?:e|ait) rien\b|\bne manqu(?:e|ait|ons|ions) de rien\b|\brien (?:a|de) (?:redire|dire|reprocher)\b|\bsans (?:gluten|lactose)\b|\b(?:gluten|lactose)[- ]free\b|\bnever disappoints?\b|\bnot disappointed\b|\bno complaints?\b|\bn'y a(?:vait)? que\b|\bque du (?:bonheur|bon)\b|\bpas (?:que|seulement|uniquement)\b|\bnon (?:seulement|loin)\b|\bne\b(?= (?:[a-z']+ ){0,2}(?:que|qu'))/g;
+const RCUT = /,|\s(?:mais|cependant|par contre|en revanche|toutefois|neanmoins|pourtant|but|however|although|though|whereas)\s|\s(?:sauf|a part|hormis|excepte|except|apart from)\s/g;
+const RCONT = /^\s*(?:de\b|d'|du\b|des\b|ni\b|ou\b|voire\b|ainsi que\b)/;   // « pas de chaise haute, de menu enfant… »
+// Texte replié (minuscules, sans accents) avec la position de chaque lettre dans le texte d'origine
+function foldIdx(s) {
+  let out = '';
+  const map = [];
+  for (let i = 0; i < s.length; i++) {
+    const c = s[i];
+    const f = c === '\u0153' || c === '\u0152' ? 'oe' : c === '\u00e6' || c === '\u00c6' ? 'ae' : /[\u2019\u2018`\u00b4]/.test(c) ? "'" : c.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+    for (let j = 0; j < f.length; j++) { out += f[j]; map.push(i); }
+  }
+  return {out, map};
+}
+function sentencesOf(f) {
+  const out = [], re = /[^.!?;\n]+/g;
+  let m;
+  while ((m = re.exec(f))) out.push({a:m.index, b:m.index + m[0].length, q:f[m.index + m[0].length] === '?'});
+  return out;
+}
+function clausesOf(f, a, b) {
+  const s = f.slice(a, b), out = [];
+  let last = 0, cut = '', m;
+  RCUT.lastIndex = 0;
+  while ((m = RCUT.exec(s))) {
+    out.push({a:a + last, b:a + m.index, cut});
+    cut = m[0] === ',' ? ',' : /sauf|a part|hormis|excepte|except|apart/.test(m[0]) ? 'sauf' : 'mais';
+    last = m.index + m[0].length;
+  }
+  out.push({a:a + last, b, cut});
+  return out;
+}
+const negIn = (s, drop) => RNEG.test((drop ? s.replace(drop, ' ') : s).replace(RPOS, ' '));
+function readText(txt, res, tr) {
+  if (!txt) return;
+  const {out:f, map} = foldIdx(txt);
+  for (const se of sentencesOf(f)) {
+    if (se.q) continue;                                  // une question n'est ni pour ni contre
+    let prev = false;
+    for (const c of clausesOf(f, se.a, se.b)) {
+      const s = f.slice(c.a, c.b);
+      const inh = c.cut === 'sauf' || (c.cut === ',' && prev && RCONT.test(s));
+      for (const t of RTOPICS) {
+        const m = t.re.exec(s);
+        if (!m) continue;
+        const r = res[t.k] || (res[t.k] = {pos:false, neg:false, ev:null});
+        if (inh || negIn(s, t.all)) r.neg = true;
+        else {
+          r.pos = true;
+          if (!r.ev) r.ev = {txt, tr, ss:map[se.a], se:map[se.b - 1] + 1, ms:map[c.a + m.index], me:map[c.a + m.index + m[0].length - 1] + 1};
+        }
+      }
+      prev = inh || negIn(s, null);
+    }
+  }
+}
+function readReview(r) {
+  const res = {}, a = r.text || {}, b = r.originalText || {};
+  const lang = x => String(x.languageCode || '').split('-')[0];
+  const tr = !!(a.text && b.text && lang(a) && lang(b) && lang(a) !== lang(b));
+  readText(a.text || b.text || '', res, tr);           // texte en français (traduit par Google si besoin)
+  if (tr) readText(b.text, res, false);                 // et texte d'origine (mots anglais : kids, high chair…)
+  return res;
+}
+const revCache = new WeakMap();
+function readReviews(x) {
+  if (revCache.has(x)) return revCache.get(x);
+  const cnt = {}, ev = {}, list = Array.isArray(x.reviews) ? x.reviews : [];
+  for (const r of list) {
+    const res = readReview(r);
+    for (const k in res) {
+      const a = cnt[k] || (cnt[k] = {pos:0, neg:0});
+      if (res[k].neg) a.neg++;
+      else if (res[k].pos) {
+        a.pos++;
+        if (!ev[k]) ev[k] = {...res[k].ev, who:r.authorAttribution?.displayName || 'Auteur anonyme', whoUri:safeG(r.authorAttribution?.uri), when:r.relativePublishTimeDescription || '', link:safeG(r.googleMapsUri)};
+      }
+    }
+  }
+  const st = {};
+  for (const k in cnt) st[k] = cnt[k].pos && !cnt[k].neg ? 'yes' : cnt[k].neg && !cnt[k].pos ? 'no' : 'mixed';
+  const out = {st, ev, n:list.length};
+  revCache.set(x, out);
+  return out;
+}
+// Extrait de la phrase qui confirme le sujet, le passage trouvé en gras (texte échappé)
+function excerpt(e) {
+  const t = e.txt, MAX = 200;
+  let a = e.ss, b = e.se;
+  if (b - a > MAX) {
+    let na = Math.max(a, Math.min(e.ms, Math.round((e.ms + e.me) / 2) - MAX / 2));
+    let nb = Math.min(b, Math.max(e.me, na + MAX));
+    if (na > a) { const sp = t.indexOf(' ', na); if (sp > -1 && sp < e.ms) na = sp + 1; }
+    if (nb < b) { const sp = t.lastIndexOf(' ', nb); if (sp > e.me) nb = sp; }
+    a = na; b = nb;
+  }
+  const head = t.slice(a, e.ms).replace(/^[\s,;:\u2013\u2014\-"\u00ab\u00bb]+/, ''), tail = t.slice(e.me, b).replace(/[\s,;:\u2013\u2014\-"\u00ab\u00bb]+$/, '');
+  return (a > e.ss ? '\u2026' : '') + esc(head) + '<b>' + esc(t.slice(e.ms, e.me)) + '</b>' + esc(tail) + (b < e.se ? '\u2026' : '');
+}
+
 // ---------- Préférences (gardées sur ce téléphone) ----------
 const KEY = 'resto-famille-v1';
 let firstVisit = true;
-let prefs = {feats:['kids','highchair'], diets:[], types:['restaurant','fast_food'], radius:1000, hideClosed:false, cuisine:''};
+let prefs = {feats:['highchair'], rev:['kids'], diets:[], types:['restaurant','fast_food'], radius:1000, hideClosed:false, cuisine:''};
 try { const s = localStorage.getItem(KEY); if (s) { Object.assign(prefs, JSON.parse(s)); firstVisit = false; } } catch (e) {}
 if (!Array.isArray(prefs.feats)) prefs.feats = [];
 if (!Array.isArray(prefs.diets)) prefs.diets = [];
 if (!Array.isArray(prefs.types)) prefs.types = ['restaurant','fast_food'];
 delete prefs.sort; delete prefs.onlyConf; // réglages retirés (tri par note, filtre souple)
-if (!prefs.g1) { if (!prefs.feats.includes('kids')) prefs.feats.unshift('kids'); prefs.g1 = true; }
+if (!Array.isArray(prefs.rev)) prefs.rev = ['kids'];
+if (!prefs.r1) { if (prefs.feats.includes('kids_menu') && !prefs.rev.includes('menu')) prefs.rev.push('menu'); prefs.r1 = true; } // ancien critère Google « Menu enfant »
 const savePrefs = () => { try { localStorage.setItem(KEY, JSON.stringify(prefs)); } catch (e) {} };
 
 const chips = (el, list, sel, name) => {
   el.innerHTML = list.map(x => `<label class="chip"><input type="checkbox" name="${name}" value="${x.k}"${sel.includes(x.k) ? ' checked' : ''}><span>${esc(x.label)}</span></label>`).join('');
 };
 function drawChips() {
-  const src = modeSrc();
-  chips($('#fFeats'), featsOf(src), prefs.feats, 'feat');
-  chips($('#fDiets'), dietsOf(src), prefs.diets, 'diet');
-  $('#dietG').hidden = src !== 'google';
+  const G = modeSrc() === 'google';
+  chips($('#fRev'), RTOPICS, prefs.rev, 'rev');
+  chips($('#fFeats'), FEATS_OSM, prefs.feats, 'feat');
+  chips($('#fDiets'), DIETS, prefs.diets, 'diet');
+  $('#fsRev').hidden = !G; $('#fsFeats').hidden = G; $('#fsDiets').hidden = G;
 }
 drawChips();
 chips($('#fTypes'), TYPES, prefs.types, 'type');
@@ -99,8 +213,10 @@ if (firstVisit) $('#crit').open = true;
 
 function summary() {
   const src = modeSrc();
-  const parts = featsOf(src).filter(f => prefs.feats.includes(f.k)).map(f => f.label)
-    .concat(dietsOf(src).filter(d => prefs.diets.includes(d.k)).map(d => d.label));
+  const rv = RTOPICS.filter(t => prefs.rev.includes(t.k)).map(t => t.label);
+  const parts = src === 'google' ? (rv.length ? ['Avis : ' + rv.join(' + ')] : [])
+    : featsOf(src).filter(f => prefs.feats.includes(f.k)).map(f => f.label)
+      .concat(dietsOf(src).filter(d => prefs.diets.includes(d.k)).map(d => d.label));
   if (prefs.hideClosed) parts.push('ouverts maintenant');
   parts.push(fmtDist(prefs.radius));
   $('#critSum').textContent = '· ' + parts.join(', ');
@@ -302,8 +418,9 @@ function gNorm(arr, p) {
     if (x.businessStatus && x.businessStatus !== 'OPERATIONAL') continue;
     const type = gType(x);
     const o = {id:'g' + x.id, pid:x.id, src:'google', lat, lon, d:dist(p.lat, p.lon, lat, lon), name, t:{}, gtypes:[x.primaryType || ''].concat(x.types || [])};
-    o.f = {}; for (const f of FEATS_G) o.f[f.k] = f.test(x);
-    o.dt = {vegetarian:tri(x.servesVegetarianFood)};
+    const rd = readReviews(x);                     // avis publics : sujets confirmés ou contredits
+    o.rv = rd.st; o.ev = rd.ev; o.nrev = rd.n;
+    o.f = {}; o.dt = {};
     o.open = x.currentOpeningHours?.openNow;          // true, false ou inconnu
     o.kind = x.primaryTypeDisplayName?.text || KIND[type] || '';
     o.cuis = '';
@@ -385,7 +502,7 @@ function toast(text) {
 }
 
 // ---------- Google : appels ----------
-const GFIELDS = ['id','displayName','shortFormattedAddress','formattedAddress','location','types','primaryType','primaryTypeDisplayName','businessStatus','websiteUri','googleMapsUri','currentOpeningHours','goodForChildren','menuForChildren','restroom','outdoorSeating','servesVegetarianFood','accessibilityOptions'].map(f => 'places.' + f).join(',');
+const GFIELDS = ['id','displayName','shortFormattedAddress','formattedAddress','location','types','primaryType','primaryTypeDisplayName','businessStatus','websiteUri','googleMapsUri','currentOpeningHours','reviews'].map(f => 'places.' + f).join(',');
 function gErr(status, j) {
   const e = (j && j.error) || {};
   const reason = ((e.details || []).find(d => d && d.reason) || {}).reason || '';
@@ -648,7 +765,7 @@ async function search(fromCrit) {
   setBusy(true, 'Recherche…');
   say('', `Recherche des restaurants à moins de ${fmtDist(prefs.radius)}…`);
   $('#intro').hidden = true;
-  $('#count').textContent = ''; $('#legend').hidden = true; $('#more').hidden = true;
+  $('#count').textContent = ''; $('#legend').hidden = true; $('#more').hidden = true; $('#rf').hidden = true;
   $('#list').innerHTML = '<li class="sk"></li>'.repeat(3);
 
   let gl = null, els = null, gwhy = '', why = '', src = '';
@@ -725,8 +842,9 @@ async function search(fromCrit) {
 
 // ---------- Affichage ----------
 // Un lieu n'est affiché que s'il confirme tous les critères choisis : information présente et positive.
+// Avec Google, les critères famille sont lus dans les avis publics ; noCrit : sans eux (pour compter les lieux par filtre).
 const cuisineWords = () => String(prefs.cuisine || '').split(',').map(stem).filter(Boolean);
-function check(o, now, words) {
+function check(o, now, words, noCrit) {
   const G = o.src === 'google';
   if (G) {
     const sel = prefs.types.flatMap(k => GTYPES[k]);
@@ -741,16 +859,19 @@ function check(o, now, words) {
     const hay = fold([o.name, o.t.cuisine, o.cuis, o.kind].concat(o.gtypes || []).join(' '));
     if (!words.some(w => hay.includes(w))) return 'cuisine';
   }
-  const fk = featsOf(o.src).map(f => f.k), dk = dietsOf(o.src).map(d => d.k);
-  const imp = prefs.feats.filter(k => fk.includes(k)).map(k => o.f[k]).concat(prefs.diets.filter(k => dk.includes(k)).map(k => o.dt[k]));
-  if (imp.includes('no')) return 'no';
-  if (!imp.every(good)) return 'unknown';
+  if (!noCrit) {
+    const fk = featsOf(o.src).map(f => f.k), dk = dietsOf(o.src).map(d => d.k);
+    const imp = G ? prefs.rev.filter(k => RTK.includes(k)).map(k => o.rv[k] || null)
+      : prefs.feats.filter(k => fk.includes(k)).map(k => o.f[k]).concat(prefs.diets.filter(k => dk.includes(k)).map(k => o.dt[k]));
+    if (imp.includes('no') || imp.includes('mixed')) return 'no';
+    if (!imp.every(good)) return 'unknown';
+  }
   if (prefs.hideClosed && !(G ? o.open === true : !!(o.oh && isOpen(o.oh, now)))) return 'closed';
   return '';
 }
 function critCount() {
   const src = lastSource === 'google' ? 'google' : 'osm';
-  return featsOf(src).filter(f => prefs.feats.includes(f.k)).length + dietsOf(src).filter(d => prefs.diets.includes(d.k)).length + (prefs.hideClosed ? 1 : 0);
+  return (src === 'google' ? prefs.rev.filter(k => RTK.includes(k)).length : 0) + featsOf(src).filter(f => prefs.feats.includes(f.k)).length + dietsOf(src).filter(d => prefs.diets.includes(d.k)).length + (prefs.hideClosed ? 1 : 0);
 }
 const pl = (n, one, many) => n > 1 ? many : one;
 let lastExtra = '';
@@ -763,10 +884,24 @@ function renderCount() {
   const what = critCount() ? ` ${pl(n, 'confirme', 'confirment')} tous vos critères` : '';
   $('#count').innerHTML = `<strong>${n}</strong> ${pl(n, 'lieu', 'lieux')}${what} à moins de ${fmtDist(prefs.radius)}, ${esc(pos.label || '')}${lastExtra}${srcNote ? `<br><span class="mut">${esc(srcNote)}</span>` : ''}${src}`;
 }
+// Extraits d'avis qui confirment les filtres choisis (2 au plus), avec le nom de leur auteur (règle de Google)
+function quotes(o) {
+  const sel = prefs.rev.filter(k => o.rv[k] === 'yes');
+  const keys = sel.length ? sel.slice(0, 2) : RTK.filter(k => o.rv[k] === 'yes').slice(0, 1);
+  const seen = new Set();
+  return keys.map(k => {
+    const e = o.ev[k];
+    if (!e || seen.has(e.txt + e.ss)) return '';
+    seen.add(e.txt + e.ss);
+    const who = e.whoUri ? `<a href="${esc(e.whoUri)}" target="_blank" rel="noopener">${esc(e.who)}</a>` : esc(e.who);
+    return `<blockquote class="rq"><p>\u00ab\u00a0${excerpt(e)}\u00a0\u00bb</p><p class="by">${who}${e.when ? ', ' + esc(e.when) : ''} · Avis Google${e.tr ? ' (traduit)' : ''}${e.link ? ` · <a href="${esc(e.link)}" target="_blank" rel="noopener">Lire l\u2019avis</a>` : ''}</p></blockquote>`;
+  }).join('');
+}
 function card(o, i) {
   const G = o.src === 'google';
-  const why = featsOf(o.src).filter(f => good(o.f[f.k])).map(f => f.label + (o.f[f.k] === 'limited' ? ' (en partie)' : ''))
-    .concat(dietsOf(o.src).filter(d => good(o.dt[d.k])).map(d => d.label + (o.dt[d.k] === 'limited' ? ' (quelques plats)' : '')));
+  const why = G ? RTOPICS.filter(t => o.rv[t.k] === 'yes').map(t => t.label)
+    : featsOf(o.src).filter(f => good(o.f[f.k])).map(f => f.label + (o.f[f.k] === 'limited' ? ' (en partie)' : ''))
+      .concat(dietsOf(o.src).filter(d => good(o.dt[d.k])).map(d => d.label + (o.dt[d.k] === 'limited' ? ' (quelques plats)' : '')));
   const addr = addrOf(o);
   const waiting = !addr && needLookup(o) && !addrCache.has(o.id);
   const addrA = addr
@@ -782,17 +917,39 @@ function card(o, i) {
 <div class="top"><span class="ava c-${o.cat}">${icon(o.cat)}</span>
 <div class="ttl"><h2>${esc(o.name)}</h2><p class="kind">${esc([o.kind, o.cuis, fmtDist(o.d), open].filter(Boolean).join(' · '))}</p></div>
 <button class="fav" type="button" data-fav="${o.id}" aria-pressed="${fav}" aria-label="${fav ? 'Retirer des favoris' : 'Ajouter aux favoris'}">${HEART}</button></div>
-${why.length ? `<p class="why">${why.map(w => `<span>${esc(w)}</span>`).join('')}</p>` : ''}
+${why.length ? `<p class="why">${why.map(w => `<span>${esc(w)}</span>`).join('')}</p>` : ''}${G ? quotes(o) : ''}
 <p class="line"><span class="k">Adresse</span>${addrA}</p>
 <p class="line"><span class="k">Site</span>${site}</p>
 <p class="line"><span class="k">Fiche</span><a data-rev="${o.id}" href="${esc(gMaps(o))}" target="_blank" rel="noopener">Voir sur Google Maps</a></p>
 </li>`;
 }
 
+// Filtres créés d'après les avis : un bouton par sujet dont parlent les avis des lieux trouvés, avec le nombre de lieux
+function renderRev(base) {
+  const box = $('#rf');
+  if (!base || !places.length) { box.hidden = true; box.innerHTML = ''; return; }
+  const cnt = {};
+  let n = 0;
+  for (const o of base) { n += o.nrev || 0; for (const k of RTK) if (o.rv[k] === 'yes') cnt[k] = (cnt[k] || 0) + 1; }
+  const vis = RTOPICS.filter(t => cnt[t.k] || prefs.rev.includes(t.k));
+  box.hidden = false;
+  box.innerHTML = `<p class="rfh"><b>Filtres créés d\u2019après les avis</b> <span class="mut">${n} ${pl(n, 'avis public lu', 'avis publics lus')}, 5 au plus par lieu (les plus pertinents selon Google)</span></p>`
+    + (vis.length ? `<div class="chips">${vis.map(t => `<label class="chip"><input type="checkbox" name="rq" value="${t.k}"${prefs.rev.includes(t.k) ? ' checked' : ''}><span>${esc(t.label)}<i class="n">${cnt[t.k] || 0}</i></span></label>`).join('')}</div>`
+      : '<p class="hint">Ces avis ne parlent ni d\u2019enfants, ni de chaise haute, de menu enfant, de jeux ou de poussette.</p>');
+}
+$('#rf').addEventListener('change', e => {
+  const i = e.target.closest('input[name=rq]');
+  if (!i) return;
+  const on = new Set(prefs.rev);
+  if (i.checked) on.add(i.value); else on.delete(i.value);
+  prefs.rev = RTK.filter(k => on.has(k));
+  savePrefs(); drawChips(); summary(); render();
+});
 function render() {
   if (!pos) return;
-  const now = new Date(), words = cuisineWords();
+  const now = new Date(), words = cuisineWords(), G = lastSource === 'google';
   let hNo = 0, hUnknown = 0, hClosed = 0;
+  renderRev(G ? places.filter(o => !check(o, now, words, true)) : null);
   const list = places.filter(o => {
     const r = check(o, now, words);
     if (r === 'no') hNo++; else if (r === 'unknown') hUnknown++; else if (r === 'closed') hClosed++;
@@ -805,19 +962,20 @@ function render() {
 
   lastExtra = '';
   const hid = [];
-  if (hUnknown) hid.push(`${hUnknown} ${pl(hUnknown, 'n\u2019indique', 'n\u2019indiquent')} pas tous vos critères`);
-  if (hNo) hid.push(`${hNo} ${pl(hNo, 'indique', 'indiquent')} ne pas avoir un de vos critères`);
+  if (hUnknown) hid.push(G ? `${hUnknown} dont les avis ne confirment pas tous vos critères` : `${hUnknown} ${pl(hUnknown, 'n\u2019indique', 'n\u2019indiquent')} pas tous vos critères`);
+  if (hNo) hid.push(G ? `${hNo} avec un avis qui dit le contraire` : `${hNo} ${pl(hNo, 'indique', 'indiquent')} ne pas avoir un de vos critères`);
   if (hClosed) hid.push(`${hClosed} ${pl(hClosed, 'n\u2019est pas ouvert', 'ne sont pas ouverts')} maintenant (ou horaires inconnus)`);
   const nh = hUnknown + hNo + hClosed;
   if (nh) lastExtra = `<br><span class="mut">${nh} ${pl(nh, 'autre lieu trouvé masqué', 'autres lieux trouvés masqués')} : ${hid.join(' ; ')}.</span>`;
   renderCount();
-  $('#legend').textContent = 'Pastilles vertes : ce que le lieu confirme.';
+  $('#legend').textContent = G ? 'Pastilles vertes : ce que disent les avis publics (au moins un avis en parle en bien, aucun ne dit le contraire).' : 'Pastilles vertes : ce que le lieu confirme.';
   $('#legend').hidden = !list.length;
 
   if (!places.length) {
     $('#list').innerHTML = `<li class="empty">Aucun restaurant trouvé à moins de ${fmtDist(prefs.radius)}. Agrandissez la distance dans « Nos critères ».</li>`;
   } else if (!list.length) {
-    $('#list').innerHTML = `<li class="empty">Aucun lieu ne confirme tous vos critères à moins de ${fmtDist(prefs.radius)}. Décochez un critère, ou agrandissez la distance dans « Nos critères ».</li>`;
+    $('#list').innerHTML = G ? `<li class="empty">Aucun lieu dont les avis confirment tous vos critères à moins de ${fmtDist(prefs.radius)}. Décochez un filtre ci-dessus${gCanMore() ? ', touchez « Chercher d\u2019autres lieux »' : ''}, ou agrandissez la distance dans « Nos critères ».</li>`
+      : `<li class="empty">Aucun lieu ne confirme tous vos critères à moins de ${fmtDist(prefs.radius)}. Décochez un critère, ou agrandissez la distance dans « Nos critères ».</li>`;
   } else {
     $('#list').innerHTML = list.slice(0, shown).map(card).join('');
   }
@@ -845,6 +1003,7 @@ $('#crit').addEventListener('change', e => {
   const vals = n => [...document.querySelectorAll(`input[name=${n}]:checked`)].map(i => i.value);
   const shownOf = n => [...document.querySelectorAll(`input[name=${n}]`)].map(i => i.value);
   // les critères de l'autre source (cases non affichées) sont gardés
+  prefs.rev = RTK.filter(k => vals('rev').includes(k));
   prefs.feats = prefs.feats.filter(k => !shownOf('feat').includes(k)).concat(vals('feat'));
   prefs.diets = prefs.diets.filter(k => !shownOf('diet').includes(k)).concat(vals('diet'));
   prefs.types = vals('type');

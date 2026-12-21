@@ -13,7 +13,7 @@
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <link rel="icon" type="image/png" href="icons/icon-192.png">
 <link rel="manifest" href="manifest.webmanifest">
-<link rel="stylesheet" href="style.css?v=8">
+<link rel="stylesheet" href="style.css?v=9">
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -54,9 +54,11 @@
  <details id="crit">
   <summary><b>Nos critères</b><span id="critSum"></span></summary>
   <div class="crit">
-   <fieldset><legend>Important pour nous</legend><div class="chips" id="fFeats"></div></fieldset>
-   <fieldset><legend>Régime alimentaire</legend><div class="chips" id="fDiets"></div>
-    <p class="hint" id="dietG" hidden>Google Maps indique seulement l'option végétarienne.</p>
+   <fieldset id="fsRev"><legend>D’après les avis publics</legend><div class="chips" id="fRev"></div>
+    <p class="hint">Filtres créés d’après les avis publics Google : un lieu est gardé si au moins un de ses avis en parle en bien, et si aucun ne dit le contraire. Google ne transmet que 5 avis par lieu. Après la recherche, ces filtres s’affichent aussi au-dessus de la liste, avec le nombre de lieux.</p>
+    <p class="hint">Pour une allergie, appelez toujours le restaurant avant d'y aller.</p></fieldset>
+   <fieldset id="fsFeats"><legend>Important pour nous</legend><div class="chips" id="fFeats"></div></fieldset>
+   <fieldset id="fsDiets"><legend>Régime alimentaire</legend><div class="chips" id="fDiets"></div>
     <p class="hint">Pour une allergie, appelez toujours le restaurant avant d'y aller.</p></fieldset>
    <fieldset><legend>Type de lieu</legend><div class="chips" id="fTypes"></div></fieldset>
    <label>Distance max.
@@ -84,7 +86,7 @@
     <details class="how"><summary>Comment obtenir une clé ?</summary>
      <ol>
       <li>Sur console.cloud.google.com, connectez-vous avec votre compte Google et créez un projet.</li>
-      <li>Activez la facturation (carte bancaire). Google offre 1 000 recherches de restaurants par mois.</li>
+      <li>Activez la facturation (carte bancaire). Google offre 1 000 requêtes par mois ; une recherche en utilise de 1 à 3 par type de lieu.</li>
       <li>Menu « API et services » › « Bibliothèque » : activez <b>Places API (New)</b>.</li>
       <li>Menu « API et services » › « Identifiants » : « Créer des identifiants » › « Clé API ».</li>
       <li>Modifiez la clé : « Sites Web » › ajoutez <b id="gSite"></b> ; « Restreindre la clé » › Places API (New). Enregistrez.</li>
@@ -118,18 +120,19 @@
 
 <main class="wrap">
  <p id="count"></p>
+ <div id="rf" hidden></div>
  <p id="legend" class="hint" hidden>Pastilles vertes : ce que le lieu confirme.</p>
  <ol id="list"></ol>
  <button id="more" class="btn wide" type="button" hidden>Voir plus de lieux</button>
 </main>
 
 <footer class="wrap">
- <p>Résultats : Google Maps si vous avez ajouté votre clé (dans « Nos critères »), sinon données © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">contributeurs OpenStreetMap</a> (licence ODbL). Les informations (équipements, horaires, sites) peuvent manquer ou être anciennes : appelez avant de vous déplacer.</p>
+ <p>Résultats : Google Maps si vous avez ajouté votre clé (dans « Nos critères »), sinon données © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">contributeurs OpenStreetMap</a> (licence ODbL). Les informations (équipements, horaires, sites) peuvent manquer ou être anciennes : appelez avant de vous déplacer. Les extraits d’avis sont des avis publics Google, affichés avec le nom de leur auteur.</p>
  <p>Votre position est envoyée uniquement au service de recherche (Google Maps ou OpenStreetMap) ; cette app ne l'enregistre pas. Votre clé Google reste sur ce téléphone.</p>
 </footer>
 
 <div id="toast" role="status" aria-live="polite"></div>
 
-<script src="app.js?v=8"></script>
+<script src="app.js?v=9"></script>
 </body>
 </html>
